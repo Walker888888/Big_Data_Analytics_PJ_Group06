@@ -1,6 +1,6 @@
 # 第三方软件与材料声明
 
-Python 3 管线锁定 PyArrow、NumPy。下表注明实测、可选和计划项，完整许可随发行版。[requirements.txt](requirements.txt)
+Python 3 管线锁定 PyArrow、NumPy、scikit-learn。下表注明实测、可选和计划项，完整许可随发行版。[requirements.txt](requirements.txt)
 
 ## 数据集、论文与课程材料
 
@@ -16,13 +16,13 @@ Python 3 管线锁定 PyArrow、NumPy。下表注明实测、可选和计划项�
 
 | 项目 | 用途与版本依据 | 主许可及上游依据 |
 |---|---|---|
-| Apache Spark / PySpark（SQL、MLlib） | 集群 2.0.0 清洗、画像与评分，聚类待 P04。本机 P05 用 4.0.1 逐键复核，Python/JVM 桥 Py4J 0.10.9.9 为 BSD-3-Clause。[Py4J 许可](https://www.py4j.org/faq.html#what-is-the-license-of-py4j) | Apache-2.0 及发行组件声明。[LICENSE](https://github.com/apache/spark/blob/master/LICENSE) · [NOTICE](https://github.com/apache/spark/blob/master/NOTICE) |
-| Apache Arrow / pyarrow | 教师示例、P01–P03 Parquet 与 P05 复算。固定 25.0.1，P03 另验 16.1.0 | Apache-2.0，附带组件见 [LICENSE](https://github.com/apache/arrow/blob/main/LICENSE.txt) |
-| NumPy / numpy | P03 本机分组、分位数、周面板，1.26.3 与 Arrow 25.0.1 联测。集群画像用标准库 | BSD-3-Clause。[LICENSE](https://github.com/numpy/numpy/blob/main/LICENSE.txt) |
+| Apache Spark / PySpark（SQL、MLlib） | 集群 2.0.0 清洗、画像、聚类（JVM MLlib）与评分。本机 P05 用 4.0.1 逐键复核，Python/JVM 桥 Py4J 0.10.9.9 为 BSD-3-Clause。[Py4J 许可](https://www.py4j.org/faq.html#what-is-the-license-of-py4j) | Apache-2.0 及发行组件声明。[LICENSE](https://github.com/apache/spark/blob/master/LICENSE) · [NOTICE](https://github.com/apache/spark/blob/master/NOTICE) |
+| Apache Arrow / pyarrow | 教师示例、P01–P04 Parquet 与 P05 复算。锁定 25.0.1，P03 另验 16.1.0，P04 另验 22.0.0 | Apache-2.0，附带组件见 [LICENSE](https://github.com/apache/arrow/blob/main/LICENSE.txt) |
+| NumPy / numpy | P03–P04 本机分组、分位数、标准化。锁定 1.26.3，P04 另验 2.2.6。集群画像/聚类无此依赖 | BSD-3-Clause。[LICENSE](https://github.com/numpy/numpy/blob/main/LICENSE.txt) |
 | SQLite / sqlite3 | P02-T04 磁盘对账 run/attempt，Python 环境实测 3.53.1 | 核心为公有领域。[声明](https://sqlite.org/copyright.html) |
 | pandas | 教师示例实测 2.2.3，有限规模结果分析版本待锁定 | BSD-3-Clause。[LICENSE](https://github.com/pandas-dev/pandas/blob/main/LICENSE) |
 | DuckDB / duckdb | 教师 SQL 接口、计划中的独立复算与查询，待锁定 | MIT。[LICENSE](https://github.com/duckdb/duckdb/blob/main/LICENSE) |
-| scikit-learn（计划） | P04 轮廓系数、ARI，P07 Isolation Forest，待锁定 | BSD-3-Clause。[COPYING](https://github.com/scikit-learn/scikit-learn/blob/main/COPYING) |
+| scikit-learn | P04 轮廓系数、跨种子/跨引擎 ARI 与对照聚类，P07 计划用 Isolation Forest。锁定 1.6.1（传递依赖 SciPy 1.15.1 为 BSD-3-Clause） | BSD-3-Clause。[COPYING](https://github.com/scikit-learn/scikit-learn/blob/main/COPYING) |
 | Streamlit（计划） | Demo 查询交互，待锁定 | Apache-2.0。[LICENSE](https://github.com/streamlit/streamlit/blob/develop/LICENSE) |
 | Plotly.py / plotly（计划） | 原型分布、运行与生命周期时间线，待锁定 | MIT。[LICENSE](https://github.com/plotly/plotly.py/blob/main/LICENSE.txt) |
 

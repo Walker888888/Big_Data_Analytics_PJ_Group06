@@ -1,6 +1,6 @@
 # 技术栈与数据接口
 
-本机 CPython 3.12、PyArrow 25.0.1、NumPy 1.26.3；P03 另验 CPython 3.12.7 / PyArrow 16.1.0。集群 Spark 2.0.0 Standalone、Hadoop 2.7.7、Oracle JDK 8、Python 2.7.5。P00–P03、P05-T01 已验收，P05-T01 另用本机 PySpark 4.0.1 / JDK 21 全量对账。[计划](plan.md) · [依赖锁定](requirements.txt) · [第三方声明](THIRD_PARTY_NOTICES.md)
+本机 CPython 3.12、PyArrow 25.0.1、NumPy 1.26.3、scikit-learn 1.6.1；P03 另验 CPython 3.12.7 / PyArrow 16.1.0，P04 另验 CPython 3.12.4 / PyArrow 22.0.0 / NumPy 2.2.6 / scikit-learn 1.6.1。集群 Spark 2.0.0 Standalone、Hadoop 2.7.7、Oracle JDK 8、Python 2.7.5。P00–P04、P05-T01 已验收，P05-T01 另用本机 PySpark 4.0.1 / JDK 21 全量对账。[计划](plan.md) · [依赖锁定](requirements.txt) · [第三方声明](THIRD_PARTY_NOTICES.md)
 
 ## 按流程选型
 
@@ -11,7 +11,7 @@
 | P02-T04 覆盖 | PyArrow 批读，`tarfile` 枚举，与 P01 索引逐键比大小、重数。SQLite 3.53.1 将唯一 run 左连同仓库非空 ZIP，按 UTC 创建月 × 原始 event 汇总。样本/全量共用入口。 [清单、异常与分母](reports/p02/p02_t04_coverage.json) |
 | P03 四表 | PyArrow dataset/compute、NumPy 按仓库和精确路径排序扫描。输入可取 165 个原片或固定批次 36 个清洗分片。全量 4,112,526 个 run、11,396 个工作流、59 个 UTC 周，单进程约 1–2 分钟。手算例与 11 项对账见下文。 [实现](ghawtrace/features.py) |
 | P03-T02 集群画像 | PySpark 2 RDD 与 Python 2.7 标准库读固定清洗表，以 UTC 整数微秒在三台 Worker 双跑画像。每轮 24 个 gzip 分区含实际节点。PyArrow 按键比较 106 列的类型、空值、数值，浮点绝对/相对容差均 1e-12。 [复跑报告](reports/p03/p03_t02_repeat.json) |
-| P04 聚类（计划） | Spark 2 的 VectorAssembler、StandardScaler、KMeans 拟合多组 K 和种子，按原始单位解释质心与代表样本。Python 3 用 scikit-learn 在固定样本记录距离、缩放、轮廓系数、簇规模与跨种子 ARI。Spark ClusteringEvaluator 始于 2.3.0。[API](https://spark.apache.org/docs/latest/api/python/reference/api/pyspark.ml.evaluation.ClusteringEvaluator.html) · [聚类](https://spark.apache.org/docs/latest/ml-clustering.html) |
+| P04 聚类 | 集群 Python 2.7.5 缺 numpy，且 Spark 2.0.0 `StandardScalerModel.transform(withMean=True)` 拒绝 `SparseVector`；因此由 Py4J 调用 Spark 2 JVM MLlib 的 `VectorAssembler`、`StandardScaler.fit` 与 `KMeans`（`k-means||`, `n_init=5`）分布拟合多组 K 与种子，Spark SQL 算标准化列。Python 3 用 scikit-learn 1.6.1 精确算轮廓系数、跨种子/跨引擎 ARI 并汇总原始单位原型。[口径与验收](#p04-clustering) |
 | P05-T01 运行评分 | 按工作流重分区排序，用有界窗口精确算中位数、MAD、重试尾频。集群 Spark 2、本机 Spark 4 各双跑，跨版本逐键一致，独立复算 751 个目标。 [接口](#p05-scoring) |
 | P05-T02/T03 生命周期与回测（计划） | Spark SQL 周面板、持续性规则、时间回放。按工作流保留多段沉寂/恢复/突发的起止周与既往节律。已知变化点测延迟，稳定序列测误报，标出末端截尾。 |
 | P06 日志指纹（计划） | 按仓库 TAR 分工，Python `tarfile/zipfile/io/re` 逐 ZIP 和成员读取，避免 driver 整批解压或收集全文。Parquet 记命中、有效行数、定位和解析状态，attempt 汇总到 run。 |
@@ -27,7 +27,7 @@
 | P01/P02 列式存储 | `week7.3.parquet.pptx` 第 2–8、12–15 页 | HDFS 提供共享文件，Parquet 组织列，Spark 或 PyArrow 执行计算。行组内按列分块、按页编码和压缩。实测原片为 Parquet 2.6/ZSTD；转码器只读取 19 列中的 13 列，以 Parquet 1.0/Snappy 写给课程 Spark 2。[转码实现](ghawtrace/p02/convert_for_spark2.py) |
 | P02 集群与存储 | `week1.2.Hadoop概述.pptx` 第 11–17 页，`week2.1.HDFS.pptx` 第 19–25、43、45–50、52–54 页，`week6.1.spark-general.pptx` 第 27–31 页 | 本组用 Spark Standalone 的 Master/Worker 调度，node5 提供 HDFS。验证跨节点读写；按仓库保存日志 TAR，减少 HDFS 小文件与元数据开销。[Spark 集群部署](https://spark.apache.org/docs/latest/cluster-overview.html) |
 | P02-T05、P03、P05-T01 分区 | `week2.2.Mapreduce.pptx` 第 16、20–29、44 页，`week6.2.spark原理.pptx` 第 14–21、26–27 页 | 同一键的数据归入同一计算分区。用宽依赖、Shuffle 和 Stage 解释 P02 同一全量聚合在 200/24 分区下的耗时，并用执行器记录核对实际节点。[实验报告](reports/p02/p02_t05_p24_report.json) · [Spark Web UI](https://spark.apache.org/docs/latest/web-ui.html) |
-| P04 画像聚类（计划） | `week3.2.Kmeans.pptx` 第 3–8 页，`week4.1.机器学习.pptx` 第 51–57 页，`week4.2.聚类.pptx` 第 4–10 页 | 样本分配到最近中心，再重算质心。距离受量纲影响，初始中心、离群点及非凸簇会影响解释；用计划中的缩放、多 K、多种子、代表样本和边界样本核验。[Spark MLlib 聚类](https://spark.apache.org/docs/latest/ml-clustering.html) |
+| P04 画像聚类 | `week3.2.Kmeans.pptx` 第 3–8 页，`week4.1.机器学习.pptx` 第 51–57 页，`week4.2.聚类.pptx` 第 4–10 页 | 10 维核心特征经 `log1p`/标准化后以多起点（`n_init=5`）K-Means 拟合 `K=4..8 × 3` 种子；以轮廓系数、跨种子 ARI、代表/边界样本及原始单位指标解释 `K=6` 原型。[聚类实现](ghawtrace/p04/spark_cluster.py) · [K 选型](reports/p04/p04_k_selection.json) |
 | P05-T01 历史窗口 | `week5.1_stream.pptx` 第 16、18–21 页 | Spark 批作业按工作流、最终更新时间排序，用最近 64 个合格 run 的计数滑动窗口精确算中位数和 MAD。同刻完成者共用此前窗口。[窗口实现](ghawtrace/p05/score_runs.py) |
 | P06–P07 日志文本特征备选 | `week3.1.tfidf.pptx` 第 2–7 页 | 课件区分单篇词频与全语料文档频率。若规则指纹遗漏较多可重复的模式，可把归一化日志模板作为词、run 作为文档，试验只在训练集合拟合的 TF-IDF；现有规则指纹继续提供可回查证据。[Spark MLlib TF-IDF](https://spark.apache.org/docs/latest/ml-features.html#tf-idf) |
 | P05-T01 已验收；P08 查询待做 | `week7.1.交互式查询.pptx` 第 2–6、9–10 页，`week7.2.Dremel.pptx` 第 23、25、27 页 | P05 只投影 Worker、状态、原因，分批分组相加，同 Spark 清单对账。P08 可按工作流和时间筛高分 run，再按证据键定位 attempt 与日志行。[验收实现](ghawtrace/p05/verify_scores.py) |
@@ -45,6 +45,7 @@ P01 投影、P02 转码均取源表 19 列中的 13 列，保留 UTC 字符串�
 | 事件 · `workflow_event_mix` | `repo_id, workflow_path, event` | 原始事件（缺失记 unknown）的 `run_count` 与 `run_share`，可回查画像比例。 |
 | 周 · `workflow_week` | `repo_id, workflow_path, week_start_utc` | 全输入首末 UTC 周连续网格（11,396 × 59），周一开始，七天半开。完整工作流出现前 `before_first_observation`（计数 null），此后采集首末周 `partial`，其余 `complete`（无 run 为 0）。非 cohort 锚点有观测周 `partial`，其余含出现前均 `unknown`（计数 null）。含 run 数、活跃日数、八类结论数、completed 重试数和有效耗时中位数、P90。 |
 | 截点 · `workflow_asof` | `repo_id, workflow_path, cutoff_id` | 窗口从当时最早可见 run 到 cutoff，天数为 `prior_window_days`。`n_prior_runs` 计截点前创建的 run；活跃日、日频率、间隔仅依创建时间。结论须 completed、非 null、最终更新严格早于 cutoff，所得 `n_prior_outcomes` 作跳过率分母，失败率用可见 success + failure。`n_prior_known_attempts` 为截点前已更新的 completed 中有效次数的 run 数，作重试率分母；耗时同样筛状态、更新时间，再取有效值。全局截点只出已出现工作流；显式指定已知键可在首个 run 前出冷启动行。不可估计记 null，以 `has_prior_runs/has_prior_outcomes` 标记。 |
+| 聚类 · `workflow_clusters` | `repo_id, workflow_path` | 覆盖全部 11,396 个工作流。`run_count=1`（1,186 行）单列 `cluster_status=isolated_single_run`、`cluster_id=-1`、`single_run_reason=run_count_eq_1_no_interval_or_rhythm`、距离字段 null；多运行（10,210 行）记 `cluster_status=clustered`、`cluster_id`（`0..K-1` 按簇规模降序重排）、`distance_to_center`、`second_nearest_cluster`、`second_nearest_distance`、`boundary_margin`、`distance_ratio` 与产出行节点 `worker`。 |
 | attempt · `attempt_index`（现有）、`attempt_fingerprint`（P06 约定） | `run_id, attempt` | 索引含 `repo_id`、相对输入根的 `tar_path`、`tar_member`、`archive_bytes`。指纹将记 `parse_status`（parsed/no_target_member/failed）、`eligible_lines`、信号计数。已解析零命中记 0，未解析特征为 null。 |
 | 证据行 · `log_evidence`（P06 约定） | `run_id, attempt, member, line_no` | ZIP 成员原名，解码后从 1 起的原始行号，过滤保留原定位。一行多命中共用标签列表，展示脱敏摘录。 |
 
@@ -60,6 +61,14 @@ P01 六类锚点各取最小 run ID，可重叠。单次工作流按全表计，
 - **分母。** 跳过率 = skipped / 全部 run，失败率 = failure / (success + failure)。重试率取 completed 中尝试次数 ≥1 者，计其中 >1 的比例。零分母记 null。平台重跑次数为尝试次数减一，日志内部重试另计。间隔为相邻创建时间差，单 run 无间隔。耗时、间隔用精确线性插值分位数。
 - **活动与事件。** 事件、UTC 小时占比均除以工作流全部 run。`schedule_share` 取 schedule，`dispatch_share` 取 workflow_dispatch、repository_dispatch，其余有效事件归 webhook，unknown 单列。UTC 活跃日去重，跨度含首尾；活跃日率 = 活跃日数 / 跨度，活跃日日均 = run 数 / 活跃日数，日峰值取单日最大 run 数。
 - **覆盖。** 全量画像含 11,396 个工作流，课程日志覆盖其中 475 个。无归档、无目标步骤、已解析零命中分别编码。联合实验统一取两种模型均可用的 run。
+
+<a name="p04-clustering"></a>
+
+### P04-T01–T03 聚类特征与原型输出
+
+- **输入与隔离。** 直接读 P03 已验收 `workflow_profile.parquet`（11,396 × 106）。`run_count == 1`（1,186 条）因无运行间隔和长期节律，不参与距离拟合，在输出表保留 `cluster_id=-1`（`isolated_single_run`）以保证与工作流画像 100% 键守恒。
+- **特征与预处理。** 仅在 10,210 条多运行工作流上抽取 10 维核心指标：`run_count`、`interval_median_seconds`、`elapsed_median_seconds` 经 `log1p(max(x, 0))` 长尾压缩；`active_day_rate`、`failure_rate`、`skipped_rate`、`hour_entropy_bits`、`night_share_utc`、`schedule_share`、`webhook_share` 保持原尺度。缺失值（全量仅 `failure_rate` 有 890 条）以变换后精确排序中位数（`1.0`）填补，再按样本标准差（`ddof=1`）零均值单位方差缩放。
+- **跨引擎与规范化。** 集群端先按 `--partitions` 重分区再缓存，经 Py4J 调 Spark 2 JVM MLlib 执行 `KMeans(initMode="k-means||", initSteps=5, n_init=5, maxIter=100, tol=1e-4)`，将每簇按样本数降序映射为规范编号 `0..K-1`。`verify_clusters.py` 用 Python 3 独立复算标准化矩阵（允许绝对差 `< 1e-9`），以 `scikit-learn` 精确算全网格欧氏 Silhouette、跨种子 ARI 与跨引擎 ARI。[复跑与取表](README.md#p04-clustering)
 
 <a name="p05-scoring"></a>
 
