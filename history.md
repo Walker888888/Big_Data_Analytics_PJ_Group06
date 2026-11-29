@@ -273,7 +273,7 @@ Codex 在 `codex/p05` 核对 43 个跟踪文件，六文档原稿见 `git show d
 | 7 | 0.2305 | 0.7717 (0.6575) | 45,084.9 | 0.2380 | 0.9896 | 710 / 710 |
 | 8 | 0.2472 | 0.9139 (0.8736) | 42,001.6 | 0.2457 | 0.9140 | 384 / 385 |
 
-Spark 2 上 `K=6` 的 `seed=42`（`wsse=48,738.1, sil=0.2317`）与 `seed=102`（`wsse=48,738.2, sil=0.2316`）收敛到与 scikit-learn 一致的全局最优解（三节点主簇 `1,043–3,272`），仅 `seed=202` 滞留在 `wsse=49,266.3` 局部极小（如实印证初始中心敏感性）。权衡 `K=8` 会拆分出 `384` 小簇而 `K=6` 各原型均衡（均 `> 9%`）且语义清晰，正式选定 `K=6, seed=42`。[选型报告](reports/p04/p04_k_selection.json)
+Spark 2 上 `K=6` 的 `seed=42`（`wsse=48,738.1, sil=0.2317`）与 `seed=102`（`wsse=48,738.2, sil=0.2316`）达到本轮多起点搜索的最低 WSSE，跨引擎与 scikit-learn 的 ARI 为 0.9948（三节点主簇 `1,043–3,272`），仅 `seed=202` 滞留在 `wsse=49,266.3` 局部极小（如实印证初始中心敏感性）。权衡 `K=8` 会拆分出 `384` 小簇而 `K=6` 各原型均衡（均 `> 9%`）且语义清晰，正式选定 `K=6, seed=42`。[选型报告](reports/p04/p04_k_selection.json)
 
 **三台 Worker 集群实测与跨引擎验收。**
 
@@ -299,3 +299,15 @@ Spark 2 上 `K=6` 的 `seed=42`（`wsse=48,738.1, sil=0.2317`）与 `seed=102`�
 边界样例 `818331198 .github/workflows/pydantic-ai-ui-security-review.lock.yml` 归入簇 4（`d1=4.3418`），次近簇为簇 1（`d2=4.4397`，`distance_ratio=0.9779`，`silhouette_sample=-1.69e-5`）：虽为高频 Webhook（`runs=7592, elap=23s`），但 `skipped_rate=0` 且 `failure_rate=0.026`，处于簇 4 与簇 1 交界处。[原型报告](reports/p04/p04_prototypes.json)
 
 本机另验 `cluster_pipeline.py --mode sample`（30 条样本含 15 条单次运行），与 [test_p04.py](tests/test_p04.py) 新增 5 项单测（合成多簇、单次运行隔离、缺值与零方差保护、边界样本检出、篡改反例拦截）全部通过；全仓 `unittest discover -s tests -v` 共 75 项中 69 项通过、4 项因本机无 `pyspark` 跳过、2 项 `test_p02_coverage` 因本机 Windows 缺 `D:\Downloads\tzdata` 报错（未改 P02 代码）。
+
+## 2026-11-30 · P04 PR 审查修订
+
+依据组长对 `de60d5c` 的 6 项审查意见完成以下加固与复验：
+
+1. **数值有限性与距离/派生量独立重算（T01/T03）**：[verify_clusters.py](ghawtrace/p04/verify_clusters.py) 先检查 `standardized_features`、中心向量及距离字段非空且 `math.isfinite`，再用参考标准化向量与 `canonical_centers_scaled` 独立复算最近/次近中心及距离、校验派生 `boundary_margin` 与 `distance_ratio`，拒绝负距离或 `NaN/Inf`。
+2. **全批次重复键与参数一致性校验（T01/T02）**：统一 `_validate_cluster_rows` 在建映射前对主批次、复跑与本机对照校验总行数、唯一键集及单次运行集合，并要求复跑与本机对照与主批次一致的 `selected_k` 和 `primary_seed`。
+3. **本机批次完整产物复用校验（T01）**：[cluster_pipeline.py](ghawtrace/p04/cluster_pipeline.py) 复用及并发异常分支统一校验 `status=success`、`batch_id` 与全部输出文件清单及字节大小，缺 `workflow_clusters.parquet` 或大小不符时明确报错。
+4. **证据门控命名与动态观测期（T03）**：[spec.py](ghawtrace/p04/spec.py) 要求原型名称中的触发源、频率、耗时、失败率均由中位门限支撑，`cluster_pipeline.py` 从 `first_seen_utc`/`last_seen_utc` 动态推导 `observation_window_utc`（全量实得 `2025-08-14 to 2026-09-21 UTC`）。
+5. **文档与共享节点隔离**：[README.md](README.md#p04-clustering) 集群打包改用 `mktemp -d` 私有 `$BUNDLE` 避免共享 `/tmp` 冲突；同步更新 [plan.md](plan.md) 总览状态并修正 [history.md](history.md#p04-clustering) 最低 WSSE 表述。
+
+复跑 `cluster_pipeline.py` 与 `verify_clusters.py` 刷新全量报告：官方批次通过全部新校验（`max_distance_diff=1.58e-11`、`max_margin_diff=1.44e-11`、`max_ratio_diff=6.66e-12`）。[test_p04.py](tests/test_p04.py) 扩至 6 项全过（覆盖 `NaN/Inf`、`-5` 距离、`margin/ratio` 篡改、复跑/对照重复键、残缺批次复用与并发报错、原型命名反例与动态观测期）。

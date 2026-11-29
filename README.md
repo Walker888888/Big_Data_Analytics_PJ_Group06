@@ -177,20 +177,22 @@ clusters = spark.read.parquet(batch + "/workflow_clusters")
 print(clusters.count(), clusters.select("repo_id", "workflow_path").distinct().count())  # 均为 11396
 ```
 
-**课程集群复跑。** 在 node1 将 `ghawtrace/` 打包为 `.local/p04_bundle.zip` 供执行器导入，设 `spark.locality.wait=0s` 确保三台 Worker 均参与计算，读已发布的 P03 `FEATURES` 批次：
+**课程集群复跑。** 在 node1 将 `ghawtrace/` 打包至本次 `mktemp -d` 创建的私有临时目录 `$BUNDLE` 供执行器导入，设 `spark.locality.wait=0s` 确保三台 Worker 均参与计算，读已发布的 P03 `FEATURES` 批次：
 
 ```bash
 NN=hdfs://10.176.62.230:9000
 FEATURES="$NN/data/ghawtrace/group06_accept_xrxGyscu/p03-76f186f28bf8fb2208a4b1af2faab4df8011073df778eab7bd3f995dee9063b2"
-OUT="$NN/data/ghawtrace/p04_$(basename "$(mktemp -d)")"
-python -c "import os,zipfile; z=zipfile.ZipFile('/tmp/p04_bundle.zip','w'); [z.write(os.path.join(r,f)) for r,_,fs in os.walk('ghawtrace') for f in fs if f.endswith('.py')]; z.close()"
+WORK=$(mktemp -d)
+BUNDLE="$WORK/p04_bundle.zip"
+OUT="$NN/data/ghawtrace/p04_$(basename "$WORK")"
+python -c "import os,sys,zipfile; z=zipfile.ZipFile(sys.argv[1],'w'); [z.write(os.path.join(r,f)) for r,_,fs in os.walk('ghawtrace') for f in fs if f.endswith('.py')]; z.close()" "$BUNDLE"
 submit_p04() {
   /opt/spark/bin/spark-submit --master spark://10.176.62.226:7077 --deploy-mode client \
     --executor-cores 2 --executor-memory 1536m --conf spark.cores.max=12 \
     --conf spark.locality.wait=0s --conf "spark.hadoop.fs.defaultFS=$NN" \
     --conf spark.driver.extraJavaOptions=-Duser.timezone=UTC \
     --conf spark.executor.extraJavaOptions=-Duser.timezone=UTC \
-    --py-files "/tmp/p04_bundle.zip,ghawtrace/p03/read_features.py,ghawtrace/p02/clean_runs.py" "$@"
+    --py-files "$BUNDLE,ghawtrace/p03/read_features.py,ghawtrace/p02/clean_runs.py" "$@"
 }
 submit_p04 --conf spark.sql.shuffle.partitions=24 ghawtrace/p04/spark_cluster.py \
   "$FEATURES" "$OUT/full" --k-values 4,5,6,7,8 --seeds 42,102,202 --selected-k 6 --primary-seed 42 --n-init 5 --partitions 24

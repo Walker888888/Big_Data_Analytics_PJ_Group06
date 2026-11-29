@@ -1,8 +1,11 @@
 """Unit and regression tests for P04 workflow clustering and verification."""
+from datetime import datetime, timezone
 import json
 from pathlib import Path
+import shutil
 from tempfile import TemporaryDirectory
 import unittest
+from unittest import mock
 
 import numpy as np
 import pyarrow as pa
@@ -148,12 +151,39 @@ class P04SpecTest(unittest.TestCase):
 
         slug, zh, rat = infer_prototype_label({}, SINGLE_RUN_CLUSTER_ID)
         self.assertEqual(slug, "single_run_observed_once")
-        self.assertIn(OBSERVATION_WINDOW_UTC, rat)
+        self.assertIn("当前输入批次观测期", rat)
+
+        _, _, custom_rat = infer_prototype_label({}, SINGLE_RUN_CLUSTER_ID, observation_window="2026-01-01 to 2026-02-01 UTC")
+        self.assertIn("2026-01-01 to 2026-02-01 UTC", custom_rat)
 
         _, _, night_rat = infer_prototype_label(
             {"schedule_share": 1.0, "night_share_utc": 0.95, "failure_rate": 0.9}, 0
         )
         self.assertIn("UTC", night_rat)
+
+        # Counterexample 1: scheduled + high skip + long duration must NOT be labeled Webhook/高频/短
+        skip_slug, skip_zh, _ = infer_prototype_label(
+            {
+                "skipped_rate": 0.8,
+                "schedule_share": 1.0,
+                "webhook_share": 0.0,
+                "elapsed_median_seconds": 3600.0,
+                "run_count": 10.0,
+            },
+            0,
+        )
+        self.assertNotIn("Webhook", skip_zh)
+        self.assertNotIn("高频", skip_zh)
+        self.assertNotIn("短", skip_zh)
+        self.assertIn("高跳过率", skip_zh)
+        self.assertEqual(skip_slug, "scheduled_high_skip_long")
+
+        # Counterexample 2: UTC night with low failure must NOT be labeled 高失败
+        _, night_low_zh, _ = infer_prototype_label(
+            {"schedule_share": 1.0, "night_share_utc": 0.9, "failure_rate": 0.1}, 1
+        )
+        self.assertIn("UTC深夜", night_low_zh)
+        self.assertNotIn("高失败", night_low_zh)
 
 
 class P04PipelineTest(unittest.TestCase):
@@ -244,6 +274,80 @@ class P04PipelineTest(unittest.TestCase):
             self.assertIn(999, boundary_ids)
             b999 = next(b for b in protos["boundary_examples"] if b["repo_id"] == 999)
             self.assertGreater(b999["distance_ratio"], 0.85)
+
+
+    def test_observation_window_derived_and_incomplete_batch_rejected(self):
+        rows = _synthetic_three_cluster_rows()
+        t_start = datetime(2026, 3, 1, 0, 0, tzinfo=timezone.utc)
+        t_end = datetime(2026, 4, 15, 12, 0, tzinfo=timezone.utc)
+        for idx, r in enumerate(rows):
+            r["first_seen_utc"] = t_start
+            r["last_seen_utc"] = t_end if idx == 0 else datetime(2026, 3, 20, 0, 0, tzinfo=timezone.utc)
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profile_path = root / "workflow_profile.parquet"
+            # Keep exact float64/int types while preserving timestamp('us', tz='UTC')
+            schema = pa.schema([
+                ("repo_id", pa.int64()),
+                ("workflow_path", pa.string()),
+                ("run_count", pa.int64()),
+                ("observation_span_days", pa.int32()),
+                ("active_day_rate", pa.float64()),
+                ("mean_runs_per_active_day", pa.float64()),
+                ("interval_median_seconds", pa.float64()),
+                ("elapsed_median_seconds", pa.float64()),
+                ("elapsed_p90_seconds", pa.float64()),
+                ("failure_rate", pa.float64()),
+                ("skipped_rate", pa.float64()),
+                ("retry_rate", pa.float64()),
+                ("hour_entropy_bits", pa.float64()),
+                ("night_share_utc", pa.float64()),
+                ("schedule_share", pa.float64()),
+                ("dispatch_share", pa.float64()),
+                ("webhook_share", pa.float64()),
+                ("event_entropy_bits", pa.float64()),
+                ("first_seen_utc", pa.timestamp("us", tz="UTC")),
+                ("last_seen_utc", pa.timestamp("us", tz="UTC")),
+            ])
+            pq.write_table(pa.Table.from_pylist(rows, schema=schema), profile_path)
+
+            out_root = root / "p04"
+            res = run_local_pipeline(
+                profile_path, out_root, k_values=(3,), seeds=(42, 102), selected_k=3, primary_seed=42
+            )
+            batch = Path(res["batch_dir"])
+            protos = json.loads((batch / "prototypes.json").read_text(encoding="utf-8"))
+            self.assertEqual(protos["observation_window_utc"], "2026-03-01 to 2026-04-15 UTC")
+            self.assertIn("2026-03-01 to 2026-04-15 UTC", protos["isolated_single_run_group"]["rationale"])
+
+            # Delete workflow_clusters.parquet -> reuse must fail loudly rather than returning reused=True
+            clusters_file = batch / "workflow_clusters.parquet"
+            backup = root / "clusters.parquet.bak"
+            shutil.move(str(clusters_file), str(backup))
+            with self.assertRaisesRegex(ValueError, "valid completed batch"):
+                run_local_pipeline(
+                    profile_path, out_root, k_values=(3,), seeds=(42, 102), selected_k=3, primary_seed=42
+                )
+
+            # Corrupt concurrent publish branch when target exists without required output file
+            with mock.patch.object(Path, "rename", side_effect=OSError("exists")):
+                with self.assertRaisesRegex(ValueError, "valid completed batch"):
+                    run_local_pipeline(
+                        profile_path, out_root, k_values=(3,), seeds=(42, 102), selected_k=3, primary_seed=42
+                    )
+
+            # Restore file but alter bytes -> size check rejects
+            shutil.move(str(backup), str(clusters_file))
+            ok_again = run_local_pipeline(
+                profile_path, out_root, k_values=(3,), seeds=(42, 102), selected_k=3, primary_seed=42
+            )
+            self.assertTrue(ok_again["reused"])
+            (batch / "k_selection.json").write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "valid completed batch"):
+                run_local_pipeline(
+                    profile_path, out_root, k_values=(3,), seeds=(42, 102), selected_k=3, primary_seed=42
+                )
 
 
 class P04VerifyCounterexampleTest(unittest.TestCase):
@@ -349,16 +453,104 @@ class P04VerifyCounterexampleTest(unittest.TestCase):
             self.assertLess(ok["acceptance"]["max_standardized_feature_diff"], 1e-12)
             self.assertAlmostEqual(ok["acceptance"]["cross_engine"]["spark2_vs_sklearn_ari"], 1.0, places=9)
 
-            # 1. Standardized feature drift > 1e-9 rejected
+            # 1. Standardized feature NaN, Inf, and numeric drift > 1e-9 rejected
             std_path = spark_dir / "standardized_features" / "part-00000.parquet"
             std_rows = pq.read_table(std_path).to_pylist()
             orig_val = std_rows[0]["z_run_count"]
-            std_rows[0]["z_run_count"] = orig_val + 1e-3
-            pq.write_table(pa.Table.from_pylist(std_rows), std_path)
-            with self.assertRaisesRegex(ValueError, "Standardized feature drift"):
-                verify_p04(profile_path, spark_dir)
+            for bad_val, pattern in (
+                (float("nan"), "Non-finite"),
+                (float("inf"), "Non-finite"),
+                (orig_val + 1e-3, "Standardized feature drift"),
+            ):
+                std_rows[0]["z_run_count"] = bad_val
+                pq.write_table(pa.Table.from_pylist(std_rows), std_path)
+                with self.assertRaisesRegex(ValueError, pattern):
+                    verify_p04(profile_path, spark_dir)
             std_rows[0]["z_run_count"] = orig_val
             pq.write_table(pa.Table.from_pylist(std_rows), std_path)
+
+            # 1b. Negative distance (-5.0), tampered margin, ratio, or second_nearest_cluster rejected
+            c_path = spark_dir / "workflow_clusters" / "part-00000.parquet"
+            c_rows = pq.read_table(c_path).to_pylist()
+            c_idx = next(i for i, r in enumerate(c_rows) if r["cluster_status"] == CLUSTERED_STATUS)
+            orig_row = dict(c_rows[c_idx])
+
+            c_rows[c_idx]["distance_to_center"] = -5.0
+            pq.write_table(pa.Table.from_pylist(c_rows), c_path)
+            with self.assertRaisesRegex(ValueError, "Negative distance"):
+                verify_p04(profile_path, spark_dir)
+
+            c_rows[c_idx] = dict(orig_row)
+            c_rows[c_idx]["boundary_margin"] = orig_row["boundary_margin"] + 0.5
+            pq.write_table(pa.Table.from_pylist(c_rows), c_path)
+            with self.assertRaisesRegex(ValueError, "Stored distance metrics mismatch"):
+                verify_p04(profile_path, spark_dir)
+
+            c_rows[c_idx] = dict(orig_row)
+            c_rows[c_idx]["distance_ratio"] = orig_row["distance_ratio"] + 0.2
+            pq.write_table(pa.Table.from_pylist(c_rows), c_path)
+            with self.assertRaisesRegex(ValueError, "Stored distance metrics mismatch"):
+                verify_p04(profile_path, spark_dir)
+
+            c_rows[c_idx] = dict(orig_row)
+            c_rows[c_idx]["second_nearest_cluster"] = (orig_row["second_nearest_cluster"] + 1) % 3
+            pq.write_table(pa.Table.from_pylist(c_rows), c_path)
+            with self.assertRaisesRegex(ValueError, "Second nearest|equals cluster_id"):
+                verify_p04(profile_path, spark_dir)
+
+            c_rows[c_idx] = dict(orig_row)
+            pq.write_table(pa.Table.from_pylist(c_rows), c_path)
+
+            # 1c. Repeat batch duplicate key (extra row, unchanged unique key set & updated breakdown)
+            # and mismatched selected_k / primary_seed rejected
+            rep_dir = root / "repeat_batch"
+            shutil.copytree(spark_dir, rep_dir)
+            ok_rep = verify_p04(profile_path, spark_dir, repeat_batch=rep_dir, local_batch=local_dir)
+            self.assertAlmostEqual(ok_rep["acceptance"]["repeat_run"]["ari_vs_primary"], 1.0, places=9)
+
+            rep_c_path = rep_dir / "workflow_clusters" / "part-00000.parquet"
+            rep_rows = pq.read_table(rep_c_path).to_pylist()
+            dup_row = dict(rep_rows[0])
+            rep_rows.append(dup_row)
+            pq.write_table(pa.Table.from_pylist(rep_rows), rep_c_path)
+            rep_bd = {}
+            for r in rep_rows:
+                bk = (r["worker"], r["cluster_status"], int(r["cluster_id"]))
+                rep_bd[bk] = rep_bd.get(bk, 0) + 1
+            rep_manifest = dict(manifest)
+            rep_manifest["rows"] = len(rep_rows)
+            rep_manifest["unique_workflows"] = len(rep_rows)
+            rep_manifest["worker_breakdown"] = [
+                {"worker": w, "cluster_status": st, "cluster_id": cid, "count": cnt}
+                for (w, st, cid), cnt in sorted(rep_bd.items())
+            ]
+            (rep_dir / "manifest.json").write_text(json.dumps(rep_manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "rows, selected_k, or primary_seed|row count mismatch|duplicate workflow key"):
+                verify_p04(profile_path, spark_dir, repeat_batch=rep_dir)
+
+            # Even if manifest rows stays equal to expected while parquet secretly has duplicate key
+            rep_manifest["rows"] = manifest["rows"]
+            rep_manifest["unique_workflows"] = manifest["rows"]
+            (rep_dir / "manifest.json").write_text(json.dumps(rep_manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "breakdown differs|row count mismatch|Incomplete multi-worker"):
+                verify_p04(profile_path, spark_dir, repeat_batch=rep_dir)
+
+            # Restore repeat rows, mismatch selected_k -> rejected
+            pq.write_table(pa.Table.from_pylist(rep_rows[:-1]), rep_c_path)
+            rep_manifest = dict(manifest)
+            rep_manifest["selected_k"] = 2
+            (rep_dir / "manifest.json").write_text(json.dumps(rep_manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "selected_k"):
+                verify_p04(profile_path, spark_dir, repeat_batch=rep_dir)
+
+            # Local batch duplicate key rejected
+            loc_copy = root / "local_bad"
+            shutil.copytree(local_dir, loc_copy)
+            loc_pq = loc_copy / "workflow_clusters.parquet"
+            loc_rows = pq.read_table(loc_pq).to_pylist()
+            pq.write_table(pa.Table.from_pylist(loc_rows + [dict(loc_rows[0])]), loc_pq)
+            with self.assertRaisesRegex(ValueError, "row count mismatch"):
+                verify_p04(profile_path, spark_dir, local_batch=loc_copy)
 
             # 2. Manifest worker_breakdown mismatch rejected
             bad_manifest = dict(manifest)

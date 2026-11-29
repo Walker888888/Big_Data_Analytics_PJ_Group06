@@ -131,7 +131,7 @@
       "count": 3272,
       "prototype_name_zh": "日常定时高失败短任务",
       "prototype_slug": "scheduled_daily_high_failure",
-      "rationale": "日级定时触发为主，活跃天比例高，耗时较短且 failure_rate 高（主要运行集中在 UTC 白天时段）。",
+      "rationale": "日级定时触发为主（active_day_rate>=0.70），中位耗时<=120s、failure_rate>=0.70 且非 UTC 深夜主导。",
       "raw_stats": {
         "active_day_rate": {
           "mean": 0.9303266166129762,
@@ -336,7 +336,7 @@
       "count": 1720,
       "prototype_name_zh": "Webhook事件驱动常规耗时低失败任务",
       "prototype_slug": "webhook_event_driven_moderate",
-      "rationale": "由代码推送/PR 等 Webhook 事件驱动，无高跳过特征，中位耗时较长且失败率偏低。",
+      "rationale": "Webhook 事件主导（>=0.70），无高跳过特征，中位耗时>=180s 且 failure_rate<=0.30。",
       "raw_stats": {
         "active_day_rate": {
           "mean": 0.5492174332419146,
@@ -541,7 +541,7 @@
       "count": 1618,
       "prototype_name_zh": "高频日常定时较长耗时混合结果任务",
       "prototype_slug": "scheduled_daily_mixed_long",
-      "rationale": "日级定时为主、活跃度高、中位运行次数多、观测耗时较长，结果呈成功与失败混合分布。",
+      "rationale": "日级定时为主、活跃天比例>=0.70、run_count>=60、中位耗时>=180s，且失败率呈混合分布（0.30–0.70）。",
       "raw_stats": {
         "active_day_rate": {
           "mean": 0.9157547371765696,
@@ -746,7 +746,7 @@
       "count": 1374,
       "prototype_name_zh": "低频周期性定时高失败任务",
       "prototype_slug": "scheduled_sparse_periodic_failing",
-      "rationale": "定时触发为主，活跃天比例低（周级或更长周期运行间隔），单次历史中失败占主导。",
+      "rationale": "定时触发为主，活跃天比例低（<0.35）且中位间隔>=3天，failure_rate>=0.70。",
       "raw_stats": {
         "active_day_rate": {
           "mean": 0.1775043274491594,
@@ -951,7 +951,7 @@
       "count": 1183,
       "prototype_name_zh": "Webhook高频触发且高跳过短任务",
       "prototype_slug": "webhook_high_skip_fast",
-      "rationale": "由 Webhook 事件主导（schedule_share 中位接近 0），高频运行但 skipped_rate 极高、中位耗时极短。",
+      "rationale": "由 Webhook 事件主导（webhook_share>=0.70），高频运行（run_count>=60）但 skipped_rate>=0.50 且中位耗时<=30s。",
       "raw_stats": {
         "active_day_rate": {
           "mean": 0.6682872914475201,
@@ -1156,7 +1156,7 @@
       "count": 1043,
       "prototype_name_zh": "UTC深夜定时高失败任务",
       "prototype_slug": "scheduled_utc_night_failing",
-      "rationale": "定时触发为主，运行高度集中在 UTC 00:00-05:59（night_share_utc 中位高、小时熵低），且 failure_rate 高。",
+      "rationale": "定时触发为主，运行集中在 UTC 00:00-05:59（night_share_utc>=0.70），且 failure_rate>=0.70。",
       "raw_stats": {
         "active_day_rate": {
           "mean": 0.6826695536446562,
@@ -1538,6 +1538,7 @@
     "single_run_reason": "run_count_eq_1_no_interval_or_rhythm"
   },
   "isolated_single_run_workflows": 1186,
+  "observation_window_utc": "2025-08-14 to 2026-09-21 UTC",
   "primary_seed": 42,
   "selected_k": 6,
   "source_application_id": "app-20261128094503-0046",

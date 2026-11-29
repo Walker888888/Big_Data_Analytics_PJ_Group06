@@ -150,61 +150,173 @@ def nearest_and_second_distances(point, centers):
     return int(c1), float(d1), int(c2), float(d2), float(margin), float(ratio)
 
 
-def infer_prototype_label(raw_medians, cluster_id):
-    """Assign evidence-backed prototype slug, Chinese name, and rationale."""
+def _opt_float(value):
+    if value is None:
+        return None
+    val = float(value)
+    if math.isnan(val) or math.isinf(val):
+        return None
+    return val
+
+
+def infer_prototype_label(raw_medians, cluster_id, observation_window=None):
+    """Assign evidence-backed prototype slug, Chinese name, and rationale.
+
+    Every claim in the label (trigger source, cadence, duration, skip/failure
+    rate, UTC night share) must be backed by the cluster's raw-unit medians.
+    """
     if int(cluster_id) == SINGLE_RUN_CLUSTER_ID:
+        window_desc = observation_window if observation_window else "当前输入批次观测期"
         return (
             "single_run_observed_once",
             "单次运行（观测期仅见1次）",
-            "在 " + OBSERVATION_WINDOW_UTC + " 观测窗口内仅记录到 1 次运行，无运行间隔与节律统计量，单独隔离追踪。",
+            "在 " + str(window_desc) + " 观测窗口内仅记录到 1 次运行，无运行间隔与节律统计量，单独隔离追踪。",
         )
-    sched = float(raw_medians.get("schedule_share", 0.0) or 0.0)
-    web = float(raw_medians.get("webhook_share", 0.0) or 0.0)
-    skip = float(raw_medians.get("skipped_rate", 0.0) or 0.0)
-    fail = float(raw_medians.get("failure_rate", 0.0) or 0.0)
-    night = float(raw_medians.get("night_share_utc", 0.0) or 0.0)
-    adr = float(raw_medians.get("active_day_rate", 0.0) or 0.0)
-    runs = float(raw_medians.get("run_count", 0.0) or 0.0)
-    elapsed = float(raw_medians.get("elapsed_median_seconds", 0.0) or 0.0)
+    sched = _opt_float(raw_medians.get("schedule_share"))
+    web = _opt_float(raw_medians.get("webhook_share"))
+    skip = _opt_float(raw_medians.get("skipped_rate"))
+    fail = _opt_float(raw_medians.get("failure_rate"))
+    night = _opt_float(raw_medians.get("night_share_utc"))
+    adr = _opt_float(raw_medians.get("active_day_rate"))
+    runs = _opt_float(raw_medians.get("run_count"))
+    elapsed = _opt_float(raw_medians.get("elapsed_median_seconds"))
+    interval = _opt_float(raw_medians.get("interval_median_seconds"))
 
-    if skip >= 0.50:
+    is_sched = sched is not None and sched >= 0.70
+    is_web = web is not None and web >= 0.70
+    is_high_skip = skip is not None and skip >= 0.50
+    is_high_fail = fail is not None and fail >= 0.70
+    is_low_fail = fail is not None and fail <= 0.30
+    is_mixed_fail = fail is not None and 0.30 < fail < 0.70
+    is_utc_night = night is not None and night >= 0.70
+    is_daily = adr is not None and adr >= 0.70
+    is_sparse = adr is not None and adr < 0.35 and (interval is not None and interval >= 259200.0)
+    is_high_freq = runs is not None and runs >= 60.0
+    is_fast = elapsed is not None and elapsed <= 30.0
+    is_short = elapsed is not None and elapsed <= 120.0
+    is_long = elapsed is not None and elapsed >= 180.0
+
+    if is_high_skip:
+        if is_web and is_high_freq and is_fast:
+            return (
+                "webhook_high_skip_fast",
+                "Webhook高频触发且高跳过短任务",
+                "由 Webhook 事件主导（webhook_share>=0.70），高频运行（run_count>=60）但 skipped_rate>=0.50 且中位耗时<=30s。",
+            )
+        slug_parts = []
+        zh_parts = []
+        ev_parts = ["skipped_rate 中位 %.3f（>=0.50）" % skip]
+        if is_sched:
+            slug_parts.append("scheduled")
+            zh_parts.append("定时")
+            ev_parts.append("schedule_share 中位 %.3f" % sched)
+        elif is_web:
+            slug_parts.append("webhook")
+            zh_parts.append("Webhook")
+            ev_parts.append("webhook_share 中位 %.3f" % web)
+        slug_parts.append("high_skip")
+        zh_parts.append("高跳过率")
+        if is_fast:
+            slug_parts.append("fast")
+            zh_parts.append("短")
+            ev_parts.append("耗时中位 %.1fs" % elapsed)
+        elif is_long:
+            slug_parts.append("long")
+            zh_parts.append("较长耗时")
+            ev_parts.append("耗时中位 %.1fs" % elapsed)
+        zh_name = "".join(zh_parts) + "任务"
         return (
-            "webhook_high_skip_fast",
-            "Webhook高频触发且高跳过短任务",
-            "由 Webhook 事件主导（schedule_share 中位接近 0），高频运行但 skipped_rate 极高、中位耗时极短。",
+            "_".join(slug_parts),
+            zh_name,
+            "；".join(ev_parts) + "。",
         )
-    if sched >= 0.70 and night >= 0.70:
+
+    if is_sched and is_utc_night:
+        if is_high_fail:
+            return (
+                "scheduled_utc_night_failing",
+                "UTC深夜定时高失败任务",
+                "定时触发为主，运行集中在 UTC 00:00-05:59（night_share_utc>=0.70），且 failure_rate>=0.70。",
+            )
         return (
-            "scheduled_utc_night_failing",
-            "UTC深夜定时高失败任务",
-            "定时触发为主，运行高度集中在 UTC 00:00-05:59（night_share_utc 中位高、小时熵低），且 failure_rate 高。",
+            "scheduled_utc_night",
+            "UTC深夜定时任务",
+            "定时触发为主，运行集中在 UTC 00:00-05:59（night_share_utc>=0.70，failure_rate 中位 %s）。"
+            % ("%.3f" % fail if fail is not None else "未知"),
         )
-    if sched >= 0.70 and adr < 0.35:
+
+    if is_sched and is_sparse:
+        if is_high_fail:
+            return (
+                "scheduled_sparse_periodic_failing",
+                "低频周期性定时高失败任务",
+                "定时触发为主，活跃天比例低（<0.35）且中位间隔>=3天，failure_rate>=0.70。",
+            )
         return (
-            "scheduled_sparse_periodic_failing",
-            "低频周期性定时高失败任务",
-            "定时触发为主，活跃天比例低（周级或更长周期运行间隔），单次历史中失败占主导。",
+            "scheduled_sparse_periodic",
+            "低频周期性定时任务",
+            "定时触发为主，活跃天比例低（<0.35）且中位间隔>=3天。",
         )
-    if sched >= 0.70 and fail < 0.70 and runs >= 60.0:
+
+    if is_sched and is_daily and is_high_freq and is_long and is_mixed_fail:
         return (
             "scheduled_daily_mixed_long",
             "高频日常定时较长耗时混合结果任务",
-            "日级定时为主、活跃度高、中位运行次数多、观测耗时较长，结果呈成功与失败混合分布。",
+            "日级定时为主、活跃天比例>=0.70、run_count>=60、中位耗时>=180s，且失败率呈混合分布（0.30–0.70）。",
         )
-    if sched >= 0.70:
+
+    if is_sched and is_daily and is_high_fail and is_short and not is_utc_night:
         return (
             "scheduled_daily_high_failure",
             "日常定时高失败短任务",
-            "日级定时触发为主，活跃天比例高，耗时较短且 failure_rate 高（主要运行集中在 UTC 白天时段）。",
+            "日级定时触发为主（active_day_rate>=0.70），中位耗时<=120s、failure_rate>=0.70 且非 UTC 深夜主导。",
         )
-    if web >= 0.50:
+
+    if is_web and is_low_fail and is_long:
         return (
             "webhook_event_driven_moderate",
             "Webhook事件驱动常规耗时低失败任务",
-            "由代码推送/PR 等 Webhook 事件驱动，无高跳过特征，中位耗时较长且失败率偏低。",
+            "Webhook 事件主导（>=0.70），无高跳过特征，中位耗时>=180s 且 failure_rate<=0.30。",
+        )
+
+    # Generic evidence-backed fallback composer for synthetic or alternative K splits.
+    slug_parts = []
+    zh_parts = []
+    ev_parts = []
+    if is_sched:
+        slug_parts.append("scheduled")
+        zh_parts.append("定时")
+        ev_parts.append("schedule_share=%.3f" % sched)
+    elif is_web:
+        slug_parts.append("webhook")
+        zh_parts.append("Webhook")
+        ev_parts.append("webhook_share=%.3f" % web)
+    if is_high_fail:
+        slug_parts.append("high_fail")
+        zh_parts.append("高失败")
+        ev_parts.append("failure_rate=%.3f" % fail)
+    elif is_low_fail:
+        slug_parts.append("low_fail")
+        zh_parts.append("低失败")
+        ev_parts.append("failure_rate=%.3f" % fail)
+    if is_long:
+        slug_parts.append("long")
+        zh_parts.append("较长耗时")
+        ev_parts.append("elapsed=%.1fs" % elapsed)
+    elif is_short:
+        slug_parts.append("short")
+        zh_parts.append("短")
+        ev_parts.append("elapsed=%.1fs" % elapsed)
+
+    if not slug_parts:
+        return (
+            "mixed_behavior_cluster_" + str(cluster_id),
+            "混合行为原型_" + str(cluster_id),
+            "多维指标呈混合分布（run_count 中位 %s，耗时中位 %s）。"
+            % ("%.1f" % runs if runs is not None else "未知", "%.1fs" % elapsed if elapsed is not None else "未知"),
         )
     return (
-        "mixed_behavior_cluster_" + str(cluster_id),
-        "混合行为原型_" + str(cluster_id),
-        "多维指标呈混合分布（run_count 中位 %.1f，耗时中位 %.1fs）。" % (runs, elapsed),
+        "_".join(slug_parts) + "_" + str(cluster_id),
+        "".join(zh_parts) + "原型_" + str(cluster_id),
+        "由实测中位指标支撑：" + "，".join(ev_parts) + "。",
     )

@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 from dataclasses import dataclass
+from datetime import timezone
 import hashlib
 import json
 import math
@@ -11,6 +12,7 @@ import uuid
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from sklearn.cluster import KMeans
 from sklearn.metrics import adjusted_rand_score, silhouette_samples, silhouette_score
@@ -40,6 +42,9 @@ from ghawtrace.p04.spec import (
 )
 
 
+LOCAL_OUTPUT_FILES = ("workflow_clusters.parquet", "k_selection.json", "prototypes.json")
+
+
 @dataclass(frozen=True)
 class PreprocessedData:
     total_rows: int
@@ -53,6 +58,7 @@ class PreprocessedData:
     missing_counts: dict
     scaler_mean: dict
     scaler_std: dict
+    observation_window_utc: str | None = None
 
 
 def resolve_profile_path(path):
@@ -68,9 +74,23 @@ def resolve_profile_path(path):
     raise ValueError(f"Profile path does not exist: {path}")
 
 
+def _extract_observation_window(table):
+    """Derive UTC date range string from first_seen_utc / last_seen_utc if present."""
+    if "first_seen_utc" not in table.column_names or "last_seen_utc" not in table.column_names:
+        return None
+    min_ts = pc.min(table["first_seen_utc"]).as_py()
+    max_ts = pc.max(table["last_seen_utc"]).as_py()
+    if min_ts is None or max_ts is None:
+        return None
+    start_dt = min_ts.astimezone(timezone.utc) if getattr(min_ts, "tzinfo", None) else min_ts
+    end_dt = max_ts.astimezone(timezone.utc) if getattr(max_ts, "tzinfo", None) else max_ts
+    return f"{start_dt.date().isoformat()} to {end_dt.date().isoformat()} UTC"
+
+
 def preprocess_profile(profile_path):
     """Load workflow_profile Parquet and produce exact median-imputed, ddof=1 scaled matrix."""
     table = pq.read_table(profile_path)
+    observation_window_utc = _extract_observation_window(table)
     needed = ["repo_id", "workflow_path", "run_count"] + [
         c for c in INTERPRETATION_COLUMNS if c not in ("run_count",) and c in table.column_names
     ]
@@ -149,6 +169,7 @@ def preprocess_profile(profile_path):
         missing_counts=missing_counts,
         scaler_mean={name: float(means[i]) for i, (name, _) in enumerate(FEATURE_SPEC)},
         scaler_std={name: float(stds[i]) for i, (name, _) in enumerate(FEATURE_SPEC)},
+        observation_window_utc=observation_window_utc,
     )
 
 
@@ -285,7 +306,9 @@ def build_prototype_report(
         rows = [preprocessed.multi_rows[i] for i in idx_list]
         raw_stats = _summarize_raw_columns(rows)
         meds = {col: raw_stats[col]["median"] for col in INTERPRETATION_COLUMNS}
-        slug, zh_name, rationale = infer_prototype_label(meds, cid)
+        slug, zh_name, rationale = infer_prototype_label(
+            meds, cid, observation_window=preprocessed.observation_window_utc
+        )
         rep_indices = sorted(
             idx_list,
             key=lambda i: (float(distances[i]), int(preprocessed.multi_rows[i]["repo_id"]),
@@ -319,7 +342,9 @@ def build_prototype_report(
     # Isolated single-run group.
     single_rows = preprocessed.single_rows
     single_stats = _summarize_raw_columns(single_rows)
-    s_slug, s_zh, s_rat = infer_prototype_label({}, SINGLE_RUN_CLUSTER_ID)
+    s_slug, s_zh, s_rat = infer_prototype_label(
+        {}, SINGLE_RUN_CLUSTER_ID, observation_window=preprocessed.observation_window_utc
+    )
     single_reps = [
         _row_brief(r, {"cluster_status": SINGLE_RUN_STATUS, "single_run_reason": SINGLE_RUN_REASON})
         for r in sorted(single_rows, key=lambda r: (int(r["repo_id"]), r["workflow_path"]))[:top_representatives]
@@ -364,6 +389,7 @@ def build_prototype_report(
     ]
 
     return {
+        "observation_window_utc": preprocessed.observation_window_utc,
         "total_workflows": total,
         "clustered_workflows": n_multi,
         "isolated_single_run_workflows": len(single_rows),
@@ -371,6 +397,30 @@ def build_prototype_report(
         "isolated_single_run_group": isolated_group,
         "boundary_examples": boundaries,
     }
+
+
+def _load_verified_local_batch(batch_dir, expected_batch_id):
+    """Return verified manifest for an existing local batch, or raise on partial/corrupt dir."""
+    if not batch_dir.exists():
+        return None
+    try:
+        manifest = json.loads((batch_dir / "manifest.json").read_text(encoding="utf-8"))
+        outputs = manifest["outputs"]
+        expected = set(LOCAL_OUTPUT_FILES)
+        if (
+            manifest.get("status") == "success"
+            and manifest.get("batch_id") == expected_batch_id
+            and set(outputs) == expected
+            and all(
+                (batch_dir / name).is_file()
+                and (batch_dir / name).stat().st_size == int(outputs[name]["bytes"])
+                for name in expected
+            )
+        ):
+            return manifest
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    raise ValueError(f"Output already exists without a valid completed batch: {batch_dir}")
 
 
 def run_local_pipeline(
@@ -531,9 +581,9 @@ def run_local_pipeline(
     output_root.mkdir(parents=True, exist_ok=True)
     batch_id = f"p04-local-{spec_digest}"
     batch_dir = output_root / batch_id
-    if batch_dir.exists():
-        manifest = json.loads((batch_dir / "manifest.json").read_text(encoding="utf-8"))
-        return {"batch_dir": str(batch_dir), "reused": True, "manifest": manifest}
+    existing_manifest = _load_verified_local_batch(batch_dir, batch_id)
+    if existing_manifest is not None:
+        return {"batch_dir": str(batch_dir), "reused": True, "manifest": existing_manifest}
 
     staging = output_root / f".staging-{batch_id}-{uuid.uuid4().hex[:8]}"
     staging.mkdir(parents=True, exist_ok=False)
@@ -552,6 +602,12 @@ def run_local_pipeline(
         write_json(staging / "k_selection.json", k_selection_payload)
         write_json(staging / "prototypes.json", prototypes)
 
+        outputs = {
+            name: {"bytes": (staging / name).stat().st_size}
+            for name in LOCAL_OUTPUT_FILES
+        }
+        outputs["workflow_clusters.parquet"]["rows"] = int(len(out_table))
+
         manifest = {
             "status": "success",
             "version": VERSION,
@@ -560,6 +616,7 @@ def run_local_pipeline(
             "batch_id": batch_id,
             "p03_batch_id": p03_manifest["batch_id"] if p03_manifest else None,
             "p03_profile_sha256": profile_sha256,
+            "observation_window_utc": prep.observation_window_utc,
             "rows": prep.total_rows,
             "unique_workflows": prep.total_rows,
             "multi_run_workflows": n_multi,
@@ -585,15 +642,17 @@ def run_local_pipeline(
             "canonical_cluster_sizes": {
                 str(c["cluster_id"]): c["count"] for c in prototypes["clusters"]
             },
+            "outputs": outputs,
         }
         write_json(staging / "manifest.json", manifest)
         try:
             staging.rename(batch_dir)
             reused = False
         except OSError:
-            if (batch_dir / "manifest.json").is_file():
+            verified_manifest = _load_verified_local_batch(batch_dir, batch_id)
+            if verified_manifest is not None:
                 reused = True
-                manifest = json.loads((batch_dir / "manifest.json").read_text(encoding="utf-8"))
+                manifest = verified_manifest
             else:
                 raise
     finally:

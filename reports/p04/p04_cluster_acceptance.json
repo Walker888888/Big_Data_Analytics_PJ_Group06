@@ -16,8 +16,12 @@
     "spark2_vs_sklearn_ari": 0.9948070194547315
   },
   "key_differences": 0,
+  "max_distance_diff": 1.5835333044833533e-11,
+  "max_margin_diff": 1.4354073485378649e-11,
+  "max_ratio_diff": 6.661005080843552e-12,
   "max_standardized_feature_diff": 1.8355983399942488e-11,
   "multi_run_workflows": 10210,
+  "observation_window_utc": "2025-08-14 to 2026-09-21 UTC",
   "output_uri": "hdfs://10.176.62.230:9000/data/ghawtrace/group06-p04-20261128/full/p04-app-20261128094503-0046-04d83a2a84d4",
   "p03_batch_id": "p03-76f186f28bf8fb2208a4b1af2faab4df8011073df778eab7bd3f995dee9063b2",
   "p03_profile_sha256": "885f0a652cce6c5effe25ff4f7b91e5ed141a3a127d215f09df0a1ea9d33231e",

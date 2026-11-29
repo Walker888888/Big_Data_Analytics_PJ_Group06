@@ -26,7 +26,67 @@ from ghawtrace.p04.spec import (
     SINGLE_RUN_CLUSTER_ID,
     SINGLE_RUN_STATUS,
     VERSION,
+    nearest_and_second_distances,
 )
+
+
+def _require_finite(value, context):
+    if value is None:
+        raise ValueError(f"Null numeric value for {context}")
+    val = float(value)
+    if not math.isfinite(val):
+        raise ValueError(f"Non-finite numeric value {value!r} for {context}")
+    return val
+
+
+def _validate_cluster_rows(rows, all_key_set, single_key_set, label):
+    """Validate total rows, unique keys, and single-run isolation before building lookup dicts."""
+    if len(rows) != len(all_key_set):
+        raise ValueError(f"{label} row count mismatch: {len(rows)} vs {len(all_key_set)}")
+    seen_keys = {}
+    single_keys = set()
+    for row in rows:
+        key = (row["repo_id"], row["workflow_path"])
+        if key[0] is None or key[1] is None:
+            raise ValueError(f"{label} null workflow key: {key}")
+        if key in seen_keys:
+            raise ValueError(f"{label} duplicate workflow key: {key}")
+        seen_keys[key] = row
+        status = row["cluster_status"]
+        if status == SINGLE_RUN_STATUS:
+            if int(row["cluster_id"]) != SINGLE_RUN_CLUSTER_ID:
+                raise ValueError(f"{label} single-run workflow must have cluster_id=-1: {key}")
+            single_keys.add(key)
+        elif status == CLUSTERED_STATUS:
+            if int(row["cluster_id"]) < 0:
+                raise ValueError(f"{label} clustered workflow has negative cluster_id: {key}")
+        else:
+            raise ValueError(f"{label} unknown cluster_status: {status!r}")
+    if set(seen_keys) != all_key_set:
+        raise ValueError(f"{label} workflow key set differs from P03 workflow_profile")
+    if single_keys != single_key_set:
+        raise ValueError(f"{label} single-run isolated workflow set differs from run_count == 1 rows")
+    return seen_keys
+
+
+def _validate_canonical_centers(manifest, selected_k):
+    raw_centers = manifest.get("canonical_centers_scaled")
+    if not isinstance(raw_centers, dict):
+        raise ValueError("Missing canonical_centers_scaled in manifest")
+    expected_keys = {str(cid) for cid in range(selected_k)}
+    if set(raw_centers.keys()) != expected_keys:
+        raise ValueError(f"canonical_centers_scaled keys {sorted(raw_centers)} != {sorted(expected_keys)}")
+    centers = []
+    for cid in range(selected_k):
+        vec = raw_centers[str(cid)]
+        if len(vec) != len(FEATURE_NAMES):
+            raise ValueError(f"Cluster {cid} center dim {len(vec)} != {len(FEATURE_NAMES)}")
+        centers.append([_require_finite(v, f"center[{cid}][{j}]") for j, v in enumerate(vec)])
+    return centers
+
+
+def _point_distance(point, center):
+    return math.sqrt(sum((float(a) - float(b)) ** 2 for a, b in zip(point, center)))
 
 
 def _read_parquet_rows(path):
@@ -106,36 +166,13 @@ def verify_p04(
 
     # 1. Verify row/key conservation and single-run isolation.
     cluster_rows = clusters_tbl.to_pylist()
-    if len(cluster_rows) != prep.total_rows:
-        raise ValueError(f"Row count mismatch: {len(cluster_rows)} vs {prep.total_rows}")
-    seen_cluster_keys = {}
-    spark_single_keys = set()
-    for row in cluster_rows:
-        key = (row["repo_id"], row["workflow_path"])
-        if key in seen_cluster_keys:
-            raise ValueError(f"Duplicate cluster key: {key}")
-        seen_cluster_keys[key] = row
-        if row["cluster_status"] == SINGLE_RUN_STATUS:
-            if int(row["cluster_id"]) != SINGLE_RUN_CLUSTER_ID:
-                raise ValueError(f"Single-run workflow must have cluster_id=-1: {key}")
-            spark_single_keys.add(key)
-        elif row["cluster_status"] == CLUSTERED_STATUS:
-            if int(row["cluster_id"]) < 0 or row["distance_to_center"] is None:
-                raise ValueError(f"Clustered workflow missing assignment/distance: {key}")
-        else:
-            raise ValueError(f"Unknown cluster_status: {row['cluster_status']}")
-
-    if set(seen_cluster_keys) != all_key_set:
-        raise ValueError("Cluster output workflow key set differs from P03 workflow_profile")
-    if spark_single_keys != single_key_set:
-        raise ValueError("Single-run isolated workflow set differs from run_count == 1 rows")
+    seen_cluster_keys = _validate_cluster_rows(cluster_rows, all_key_set, single_key_set, "Spark batch")
 
     # 2. Element-wise check of Spark standardized features against Python 3 reference.
     std_rows = std_tbl.to_pylist()
     if len(std_rows) != len(prep.multi_rows):
         raise ValueError(f"Standardized feature row mismatch: {len(std_rows)} vs {len(prep.multi_rows)}")
     max_z_diff = 0.0
-    max_center_diff = 0.0
     z_cols = ["z_" + name for name in FEATURE_NAMES]
     seen_std = set()
     for row in std_rows:
@@ -145,7 +182,9 @@ def verify_p04(
         seen_std.add(key)
         idx = multi_index[key]
         for j, col in enumerate(z_cols):
-            diff = abs(float(row[col]) - float(prep.standardized_matrix[idx, j]))
+            actual_val = _require_finite(row[col], f"standardized[{key}].{col}")
+            ref_val = _require_finite(prep.standardized_matrix[idx, j], f"reference[{key}].{col}")
+            diff = abs(actual_val - ref_val)
             if diff > max_z_diff:
                 max_z_diff = diff
     if max_z_diff > z_tol:
@@ -185,9 +224,61 @@ def verify_p04(
         "single_run_workflows": len(prep.single_rows),
     })
 
-    # Verify canonical distance assignments match raw primary model predictions (ARI == 1.0).
+    # Verify canonical distance assignments match raw primary model predictions (ARI == 1.0)
+    # and independently recompute nearest/second-nearest centers, distances, margin, and ratio.
     sel_k = int(manifest["selected_k"])
     pri_seed = int(manifest["primary_seed"])
+    ordered_centers = _validate_canonical_centers(manifest, sel_k)
+    canonical_centers_scaled = {cid: ordered_centers[cid] for cid in range(sel_k)}
+
+    for key in single_key_set:
+        srow = seen_cluster_keys[key]
+        for field in (
+            "distance_to_center", "second_nearest_cluster",
+            "second_nearest_distance", "boundary_margin", "distance_ratio",
+        ):
+            if srow.get(field) is not None:
+                raise ValueError(f"Single-run workflow {key} must have null {field}, got {srow.get(field)!r}")
+
+    max_dist_diff = 0.0
+    max_margin_diff = 0.0
+    max_ratio_diff = 0.0
+    for idx, key in enumerate(prep.multi_keys):
+        crow = seen_cluster_keys[key]
+        c1 = int(crow["cluster_id"])
+        if crow["second_nearest_cluster"] is None:
+            raise ValueError(f"Missing second_nearest_cluster for {key}")
+        c2 = int(crow["second_nearest_cluster"])
+        if not (0 <= c1 < sel_k) or not (0 <= c2 < sel_k):
+            raise ValueError(f"Cluster index out of range for {key}: c1={c1}, c2={c2}, k={sel_k}")
+        if sel_k > 1 and c1 == c2:
+            raise ValueError(f"second_nearest_cluster equals cluster_id={c1} for {key}")
+        d1 = _require_finite(crow["distance_to_center"], f"distance_to_center[{key}]")
+        d2 = _require_finite(crow["second_nearest_distance"], f"second_nearest_distance[{key}]")
+        margin = _require_finite(crow["boundary_margin"], f"boundary_margin[{key}]")
+        ratio = _require_finite(crow["distance_ratio"], f"distance_ratio[{key}]")
+        if d1 < 0.0 or d2 < 0.0 or margin < -z_tol or ratio < 0.0:
+            raise ValueError(f"Negative distance/margin/ratio for {key}: d1={d1}, d2={d2}, margin={margin}, ratio={ratio}")
+
+        point = prep.standardized_matrix[idx].tolist()
+        exp_c1, exp_d1, exp_c2, exp_d2, exp_margin, exp_ratio = nearest_and_second_distances(point, ordered_centers)
+        d1_diff = abs(d1 - exp_d1)
+        d2_diff = abs(d2 - exp_d2)
+        m_diff = abs(margin - exp_margin)
+        r_diff = abs(ratio - exp_ratio)
+        if d1_diff > z_tol or d2_diff > z_tol or m_diff > z_tol or r_diff > z_tol:
+            raise ValueError(
+                f"Stored distance metrics mismatch recomputed values for {key}: "
+                f"d1=({d1},{exp_d1}), d2=({d2},{exp_d2}), margin=({margin},{exp_margin}), ratio=({ratio},{exp_ratio})"
+            )
+        if c1 != exp_c1 and abs(_point_distance(point, ordered_centers[c1]) - exp_d1) > z_tol:
+            raise ValueError(f"Cluster assignment {c1} != nearest center {exp_c1} for {key}")
+        if c2 != exp_c2 and abs(_point_distance(point, ordered_centers[c2]) - exp_d2) > z_tol:
+            raise ValueError(f"Second nearest {c2} != recomputed {exp_c2} for {key}")
+        max_dist_diff = max(max_dist_diff, d1_diff, d2_diff)
+        max_margin_diff = max(max_margin_diff, m_diff)
+        max_ratio_diff = max(max_ratio_diff, r_diff)
+
     canon_labels = np.asarray(
         [int(seen_cluster_keys[k]["cluster_id"]) for k in prep.multi_keys], dtype=np.int32
     )
@@ -207,9 +298,6 @@ def verify_p04(
         if 2 <= len(set(canon_labels.tolist())) < len(canon_labels)
         else None
     )
-    canonical_centers_scaled = {
-        int(cid): vec for cid, vec in manifest["canonical_centers_scaled"].items()
-    }
     prototypes = build_prototype_report(
         prep,
         canon_labels,
@@ -231,14 +319,17 @@ def verify_p04(
         rep_manifest, rep_clusters_tbl, _, _ = _load_spark_batch(
             repeat_batch, profile_sha256, p03_batch_id
         )
+        if (
+            int(rep_manifest.get("rows", -1)) != prep.total_rows
+            or int(rep_manifest.get("unique_workflows", -1)) != prep.total_rows
+            or int(rep_manifest.get("selected_k", -1)) != sel_k
+            or int(rep_manifest.get("primary_seed", -1)) != pri_seed
+        ):
+            raise ValueError("Repeat batch manifest rows, selected_k, or primary_seed differs from primary batch")
         rep_workers = verify_worker_breakdown(rep_clusters_tbl, rep_manifest, rep_manifest.get("mode", "full"))
-        rep_map = {
-            (r["repo_id"], r["workflow_path"]): int(r["cluster_id"])
-            for r in rep_clusters_tbl.select(["repo_id", "workflow_path", "cluster_id"]).to_pylist()
-        }
-        if set(rep_map) != all_key_set:
-            raise ValueError("Repeat batch key set differs from P03 workflow_profile")
-        rep_multi = np.asarray([rep_map[k] for k in prep.multi_keys], dtype=np.int32)
+        rep_rows = rep_clusters_tbl.select(["repo_id", "workflow_path", "cluster_status", "cluster_id"]).to_pylist()
+        rep_seen = _validate_cluster_rows(rep_rows, all_key_set, single_key_set, "Repeat batch")
+        rep_multi = np.asarray([int(rep_seen[k]["cluster_id"]) for k in prep.multi_keys], dtype=np.int32)
         repeat_ari = float(adjusted_rand_score(canon_labels, rep_multi))
         exact_matches = int(np.sum(canon_labels == rep_multi))
         repeat_report = {
@@ -256,16 +347,21 @@ def verify_p04(
     if local_batch is not None:
         local_batch = Path(local_batch)
         loc_manifest = json.loads((local_batch / "manifest.json").read_text(encoding="utf-8"))
+        if loc_manifest.get("status") != "success":
+            raise ValueError(f"Local sklearn batch status is not success: {loc_manifest.get('status')!r}")
         if loc_manifest.get("p03_profile_sha256") != profile_sha256:
             raise ValueError("Local sklearn batch P03 profile SHA-256 differs")
+        if (
+            int(loc_manifest.get("rows", -1)) != prep.total_rows
+            or int(loc_manifest.get("unique_workflows", -1)) != prep.total_rows
+            or int(loc_manifest.get("selected_k", -1)) != sel_k
+            or int(loc_manifest.get("primary_seed", -1)) != pri_seed
+        ):
+            raise ValueError("Local sklearn batch rows, selected_k, or primary_seed differs from primary batch")
         loc_tbl = pq.read_table(local_batch / "workflow_clusters.parquet")
-        loc_map = {
-            (r["repo_id"], r["workflow_path"]): int(r["cluster_id"])
-            for r in loc_tbl.select(["repo_id", "workflow_path", "cluster_id"]).to_pylist()
-        }
-        if set(loc_map) != all_key_set:
-            raise ValueError("Local sklearn batch key set differs")
-        loc_multi = np.asarray([loc_map[k] for k in prep.multi_keys], dtype=np.int32)
+        loc_rows = loc_tbl.select(["repo_id", "workflow_path", "cluster_status", "cluster_id"]).to_pylist()
+        loc_seen = _validate_cluster_rows(loc_rows, all_key_set, single_key_set, "Local sklearn batch")
+        loc_multi = np.asarray([int(loc_seen[k]["cluster_id"]) for k in prep.multi_keys], dtype=np.int32)
         cross_ari = float(adjusted_rand_score(canon_labels, loc_multi))
         loc_k_sel = json.loads((local_batch / "k_selection.json").read_text(encoding="utf-8"))
         loc_sel_row = next(
@@ -284,6 +380,7 @@ def verify_p04(
         "status": "success",
         "p03_batch_id": p03_batch_id,
         "p03_profile_sha256": profile_sha256,
+        "observation_window_utc": prep.observation_window_utc,
         "spark_application_id": manifest["application_id"],
         "spark_version": manifest["spark_version"],
         "spark_master": manifest["master"],
@@ -296,6 +393,9 @@ def verify_p04(
         "key_differences": 0,
         "single_run_set_exact_match": True,
         "max_standardized_feature_diff": float(max_z_diff),
+        "max_distance_diff": float(max_dist_diff),
+        "max_margin_diff": float(max_margin_diff),
+        "max_ratio_diff": float(max_ratio_diff),
         "canonical_vs_raw_primary_ari": canon_vs_raw_ari,
         "selected_k": sel_k,
         "primary_seed": pri_seed,
