@@ -252,3 +252,63 @@ P05-T01 原验收只核 Worker 总数，两节点互换状态、原因仍可通�
 Codex 在 `codex/p05` 核对 43 个跟踪文件，六文档原稿见 `git show d5c508a:文件名`。逐行保留 34 项验收与状态（17 项已完成）。补明 P03 必需列、截点时间别名及初版可见性，区分四表生成与集群画像复算。固定输入上 P02 的空结论、P05 的非 completed 各命中 257 行，逐行比较差异 0。
 
 本机 70 项测试通过。由课程原件重建 P01 样本，清单及两表逐字节一致；从固定清洗批次重建 P03 全量，11 项对账通过，四表逐字节一致。P02 全量覆盖、P03 集群两轮、P05 本机及跨版本验收共五份报告重建后与入库文件逐字节一致。另核对 P03/P05 两份 HDFS 读回报告的行数与时间极值。多机对照取已保存的课程集群产物。
+
+<a name="p04-clustering"></a>
+
+## 2026-11-28 · P04 无监督聚类、课程集群全量验收与原型核验
+
+季雨昊主责完成 P04-T01 至 T03。读取 P03 已验收正式 HDFS 批次 `p03-76f186f28bf8fb2208a4b1af2faab4df8011073df778eab7bd3f995dee9063b2` 的 `workflow_profile.parquet`（11,396 行 × 106 列，2,053,815 字节，SHA-256 `885f0a652cce6c5effe25ff4f7b91e5ed141a3a127d215f09df0a1ea9d33231e`）。
+
+**单次运行隔离与特征设计。** 将 `run_count == 1` 的 1,186 个工作流（10.41%）按 `cluster_id = -1`（`isolated_single_run`，原因 `run_count_eq_1_no_interval_or_rhythm`）单独保留在输出表中以保证 11,396 行主键守恒；其余 10,210 个多运行工作流采用 10 维核心特征（`run_count`、`interval_median_seconds`、`elapsed_median_seconds` 经 `log1p`，其余 `active_day_rate`、`failure_rate`、`skipped_rate`、`hour_entropy_bits`、`night_share_utc`、`schedule_share`、`webhook_share` 保持原尺度）。对比 15 维（因稀疏 `retry_rate` 致最大标准化绝对值 `15.57`）后，10 维最大 `|z|=5.52` 且稳定。多运行集合仅 `failure_rate` 含 890 个缺失值，以变换后精确排序中位数 `1.0` 填补并做 `ddof=1` 标准化。
+
+**集群环境发现与适配。** 实探 `node1`–`node4` 的 Python 2.7.5 均未安装 `numpy`，`pyspark.ml` 包装器导入报 `No module named numpy`；且 Spark 2.0.0 `StandardScalerModel.transform(withMean=True)` 会对 `VectorAssembler` 输出的稀疏行抛 `SparseVector` 不支持异常。因此 [spark_cluster.py](ghawtrace/p04/spark_cluster.py) 经 Py4J 直接调用 Spark 2 原生 JVM MLlib 的 `VectorAssembler`、`StandardScaler.fit` 与 `KMeans`（在 Spark SQL 中生成标量 `z_<feature>` 后再组装 `scaled_features`），先按 `--partitions` 重分区再缓存并配 `spark.locality.wait=0s`，对每个 `(k, seed)` 运行 `n_init=5` 次确定性子种子（`seed * 1000 + r`）取最小 WSSE 模型。
+
+**K 值选型与跨引擎对比（`K ∈ {4,5,6,7,8} × seeds ∈ {42,102,202}`）。** 在 Spark 2 输出的 `grid_assignments` 上由 scikit-learn 1.6.1 精确计算欧氏轮廓系数与跨种子 ARI，并与本机 scikit-learn（`n_init=10`）对照：
+
+| K | Spark 2 轮廓均值 | Spark 2 跨种子 ARI 均值（最小） | Spark 2 平均 WSSE | sklearn 轮廓均值 | sklearn 跨种子 ARI 均值 | 最小簇规模（Spark2 / sklearn） |
+|---:|---:|---:|---:|---:|---:|---:|
+| 4 | 0.2072 | 0.8048 (0.7072) | 59,227.2 | 0.2307 | 0.9352 | 1,343 / 1,138 |
+| 5 | 0.2041 | 0.5644 (0.3876) | 53,592.7 | 0.1998 | 0.9355 | 1,136 / 1,137 |
+| **6** | **0.2230** | **0.6557 (0.4847)** | **48,914.2** | **0.2316** | **0.9964** | **711 / 1,041** |
+| 7 | 0.2305 | 0.7717 (0.6575) | 45,084.9 | 0.2380 | 0.9896 | 710 / 710 |
+| 8 | 0.2472 | 0.9139 (0.8736) | 42,001.6 | 0.2457 | 0.9140 | 384 / 385 |
+
+Spark 2 上 `K=6` 的 `seed=42`（`wsse=48,738.1, sil=0.2317`）与 `seed=102`（`wsse=48,738.2, sil=0.2316`）达到本轮多起点搜索的最低 WSSE，跨引擎与 scikit-learn 的 ARI 为 0.9948（三节点主簇 `1,043–3,272`），仅 `seed=202` 滞留在 `wsse=49,266.3` 局部极小（如实印证初始中心敏感性）。权衡 `K=8` 会拆分出 `384` 小簇而 `K=6` 各原型均衡（均 `> 9%`）且语义清晰，正式选定 `K=6, seed=42`。[选型报告](reports/p04/p04_k_selection.json)
+
+**三台 Worker 集群实测与跨引擎验收。**
+
+| 集群作业 | 分区 | node2 行数 | node3 行数 | node4 行数 | 最终行数 | 与主运行 ARI / 一致率 |
+|---|---:|---:|---:|---:|---:|---|
+| 全量 `app-20261128094503-0046` | 24 | 1,838 | 6,853 | 2,705 | 11,396 | 主基准（`K=6, seed=42`） |
+| 复跑 `app-20261128095355-0047` | 17 | 2,023 | 6,434 | 2,939 | 11,396 | ARI `0.9896`（`10,165/10,210 = 99.56%`） |
+
+`verify_clusters.py` 对账结果：11,396 个 `(repo_id, workflow_path)` 双向键差 `0`、单次运行隔离集合完全一致、标准化矩阵最大绝对误差 `1.84e-11`（`< 1e-9`）、Spark 2 与本机 scikit-learn 跨引擎 `ARI = 0.9948`；`node1` Spark 2 `local[1]` 实读 HDFS 正式批次 `hdfs://10.176.62.230:9000/data/ghawtrace/group06-p04-20261128/full/p04-app-20261128094503-0046-04d83a2a84d4` 验证 11,396 行全过。[集群验收](reports/p04/p04_cluster_acceptance.json) · [HDFS 读回](reports/p04/p04_hdfs_readback.json)
+
+**行为原型核验（`K=6` + 单次运行隔离组）。**
+
+| 簇 | 数量（占比） | 原型名称 | 核心原始单位中位数 | 代表工作流（`repo_id` / 路径） |
+|---|---:|---|---|---|
+| 0 | 3,272 (28.71%) | 日常定时高失败短任务 | `runs=45, adr=1.0, int=86,387s, elap=45s, fail=1.0, sched=1.0, night_utc=0.0` | `126535134` `.github/workflows/code-simplifier.lock.yml` |
+| 1 | 1,720 (15.09%) | Webhook事件驱动常规耗时低失败任务 | `runs=14, adr=0.5, int=2,143.5s, elap=248.8s, fail=0.176, web=1.0` | `1166198353` `.github/workflows/build-failure-analysis.lock.yml` |
+| 2 | 1,618 (14.20%) | 高频日常定时较长耗时混合结果任务 | `runs=145, adr=1.0, int=86,342s, elap=298s, fail=0.379, sched=0.996` | `1306645800` `.github/workflows/docs-sync.lock.yml` |
+| 3 | 1,374 (12.06%) | 低频周期性定时高失败任务 | `runs=10, adr=0.158, int=604,819s, elap=95.3s, fail=1.0, sched=1.0` | `1223582292` `.github/workflows/stale-issues-investigator.lock.yml` |
+| 4 | 1,183 (10.38%) | Webhook高频触发且高跳过短任务 | `runs=146, int=626.5s, elap=2.0s, skip=0.912, web=1.0` | `1077889760` `.github/workflows/smoke-playwright-docker-sbx.lock.yml` |
+| 5 | 1,043 (9.15%) | UTC深夜定时高失败任务 | `runs=14, int=86,463s, elap=87s, fail=1.0, night_utc=1.0 (UTC 00–05), sched=1.0` | `1351814865` `.github/workflows/smoke-github-claude.lock.yml` |
+| -1 | 1,186 (10.41%) | 单次运行（观测期仅见1次） | `2025-08-14 to 2026-09-21 UTC` 观测窗口内仅见 1 次，无间隔统计 | `14648766` `.github/workflows/flaky-fix-verifier.lock.yml` |
+
+边界样例 `818331198 .github/workflows/pydantic-ai-ui-security-review.lock.yml` 归入簇 4（`d1=4.3418`），次近簇为簇 1（`d2=4.4397`，`distance_ratio=0.9779`，`silhouette_sample=-1.69e-5`）：虽为高频 Webhook（`runs=7592, elap=23s`），但 `skipped_rate=0` 且 `failure_rate=0.026`，处于簇 4 与簇 1 交界处。[原型报告](reports/p04/p04_prototypes.json)
+
+本机另验 `cluster_pipeline.py --mode sample`（30 条样本含 15 条单次运行），与 [test_p04.py](tests/test_p04.py) 新增 5 项单测（合成多簇、单次运行隔离、缺值与零方差保护、边界样本检出、篡改反例拦截）全部通过；全仓 `unittest discover -s tests -v` 共 75 项中 69 项通过、4 项因本机无 `pyspark` 跳过、2 项 `test_p02_coverage` 因本机 Windows 缺 `D:\Downloads\tzdata` 报错（未改 P02 代码）。
+
+## 2026-11-30 · P04 PR 审查修订
+
+依据刘陈昱委托 Codex 复核对 `de60d5c` 及 `da63d82` 的审查意见完成以下加固与复验：
+
+1. **数值有限性与距离/派生量独立重算（T01/T03）**：[verify_clusters.py](ghawtrace/p04/verify_clusters.py) 先检查 `standardized_features`、中心向量及距离字段非空且 `math.isfinite`，再用参考标准化向量与 `canonical_centers_scaled` 独立复算最近/次近中心及距离、校验派生 `boundary_margin` 与 `distance_ratio`，拒绝负距离或 `NaN/Inf`。
+2. **全批次重复键与参数一致性校验（T01/T02）**：统一 `_validate_cluster_rows` 在建映射前对主批次、复跑与本机对照校验总行数、唯一键集及单次运行集合，并要求复跑与本机对照与主批次一致的 `selected_k` 和 `primary_seed`。
+3. **本机批次完整产物复用校验（T01）**：[cluster_pipeline.py](ghawtrace/p04/cluster_pipeline.py) 复用及并发异常分支统一校验 `status=success`、`batch_id` 与全部输出文件清单及字节大小，缺 `workflow_clusters.parquet` 或大小不符时明确报错。
+4. **证据门控命名与动态观测期（T03）**：[spec.py](ghawtrace/p04/spec.py) 要求原型名称中的触发源、频率、耗时、失败率均由中位门限支撑，`cluster_pipeline.py` 从 `first_seen_utc`/`last_seen_utc` 动态推导 `observation_window_utc`（全量实得 `2025-08-14 to 2026-09-21 UTC`）。
+5. **文档与共享节点隔离**：[README.md](README.md#p04-clustering) 集群打包改用 `mktemp -d` 私有 `$BUNDLE` 避免共享 `/tmp` 冲突；同步更新 [plan.md](plan.md) 总览状态并修正 [history.md](history.md#p04-clustering) 最低 WSSE 表述。
+6. **批次升级兼容与复跑/主网格门禁（复审修订）**：[cluster_pipeline.py](ghawtrace/p04/cluster_pipeline.py) 单列本机格式版本 `LOCAL_FORMAT_VERSION=2` 并纳入 `batch_id`，在旧版 `.local/p04_local` 同根目录就地另发 `p04-local-63379827388a` 且二次运行 `reused=true`、旧 `p04-local-88627a238c88` 原样保留；[verify_clusters.py](ghawtrace/p04/verify_clusters.py) 强制复跑批次与主批次路径、`application_id` 及 `output_uri` 均不同，且正式 `mode=full` 主网格不少于 3 个 K、每个 K 不少于 3 个种子并全覆盖 `grid_assignments` 列。
+
+复跑 `cluster_pipeline.py` 与 `verify_clusters.py` 刷新全量报告：官方批次通过全部新校验（`max_distance_diff=1.58e-11`、`max_margin_diff=1.44e-11`、`max_ratio_diff=6.66e-12`，`local_batch_id=p04-local-63379827388a`）。[test_p04.py](tests/test_p04.py) 扩至 7 项全过（覆盖 `NaN/Inf`、`-5` 距离、`margin/ratio` 篡改、复跑/对照重复键、同作业冒充复跑、正式主网格不足、就地升级复用、残缺批次报错、原型命名反例与动态观测期）。

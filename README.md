@@ -6,7 +6,7 @@
 
 ## 当前可用内容
 
-P00–P03、P05-T01 已验收。P01 提供共用样本；P02 完成五节点盘点、清洗、分区实验和日志覆盖审计。P03 三台 Worker 双跑的 11,396 × 106 画像与独立实现一致，含 59 个 UTC 周的四表已发布 HDFS。P05-T01 同源全量 4,112,526 行，集群双跑与本机 Spark 4 逐键一致。[评分与取表](#p05-run-scores)
+P00–P04、P05-T01 已验收。P01 提供共用样本；P02 完成五节点盘点、清洗、分区实验和日志覆盖审计。P03 三台 Worker 双跑的 11,396 × 106 画像与独立实现一致，含 59 个 UTC 周的四表已发布 HDFS。P04 三台 Worker 完成 11,396 个工作流聚类与 6+1 行为原型验收。[聚类与取表](#p04-clustering) · P05-T01 同源全量 4,112,526 行，集群双跑与本机 Spark 4 逐键一致。[评分与取表](#p05-run-scores)
 
 按下表文件名从课程群或组内共享目录取原件。代码、文档入 Git，原件和数据批次保存在本地或共享存储。
 
@@ -157,6 +157,57 @@ python -m ghawtrace.p03.verify_cluster --reference "$WORK"/reference/p03-* \
   --clean-sha256 "$WORK/clean.sha256" --report "$WORK/acceptance.json"
 ```
 
+<a name="p04-clustering"></a>
+
+### P04 无监督聚类与行为原型
+
+读取 P03 已验收 `workflow_profile.parquet`（11,396 × 106）。本机需 `requirements.txt` 中的 `scikit-learn==1.6.1`，样本与全量共用 Python 3 入口：
+
+```sh
+python -m ghawtrace.p04.cluster_pipeline --profile-input .local/p03/p03-* --output-root .local/p04 --mode full
+```
+
+输出不可变批次含 `workflow_clusters.parquet`、`k_selection.json`、`prototypes.json` 和 `manifest.json`。1,186 个单次运行工作流（`run_count == 1`）单独归入 `cluster_id=-1`（`isolated_single_run`），10,210 个多运行工作流以 10 维特征聚类。[口径与特征](technology_stack.md#p04-clustering)
+
+**组内取表。** 在 node1 用 PySpark 2 读取已发布的正式 HDFS 聚类结果：
+
+```python
+batch = "hdfs://10.176.62.230:9000/data/ghawtrace/group06-p04-20261128/full/p04-app-20261128094503-0046-04d83a2a84d4"
+clusters = spark.read.parquet(batch + "/workflow_clusters")
+print(clusters.count(), clusters.select("repo_id", "workflow_path").distinct().count())  # 均为 11396
+```
+
+**课程集群复跑。** 在 node1 将 `ghawtrace/` 打包至本次 `mktemp -d` 创建的私有临时目录 `$BUNDLE` 供执行器导入，设 `spark.locality.wait=0s` 确保三台 Worker 均参与计算，读已发布的 P03 `FEATURES` 批次：
+
+```bash
+NN=hdfs://10.176.62.230:9000
+FEATURES="$NN/data/ghawtrace/group06_accept_xrxGyscu/p03-76f186f28bf8fb2208a4b1af2faab4df8011073df778eab7bd3f995dee9063b2"
+WORK=$(mktemp -d)
+BUNDLE="$WORK/p04_bundle.zip"
+OUT="$NN/data/ghawtrace/p04_$(basename "$WORK")"
+python -c "import os,sys,zipfile; z=zipfile.ZipFile(sys.argv[1],'w'); [z.write(os.path.join(r,f)) for r,_,fs in os.walk('ghawtrace') for f in fs if f.endswith('.py')]; z.close()" "$BUNDLE"
+submit_p04() {
+  /opt/spark/bin/spark-submit --master spark://10.176.62.226:7077 --deploy-mode client \
+    --executor-cores 2 --executor-memory 1536m --conf spark.cores.max=12 \
+    --conf spark.locality.wait=0s --conf "spark.hadoop.fs.defaultFS=$NN" \
+    --conf spark.driver.extraJavaOptions=-Duser.timezone=UTC \
+    --conf spark.executor.extraJavaOptions=-Duser.timezone=UTC \
+    --py-files "$BUNDLE,ghawtrace/p03/read_features.py,ghawtrace/p02/clean_runs.py" "$@"
+}
+submit_p04 --conf spark.sql.shuffle.partitions=24 ghawtrace/p04/spark_cluster.py \
+  "$FEATURES" "$OUT/full" --k-values 4,5,6,7,8 --seeds 42,102,202 --selected-k 6 --primary-seed 42 --n-init 5 --partitions 24
+submit_p04 --conf spark.sql.shuffle.partitions=17 ghawtrace/p04/spark_cluster.py \
+  "$FEATURES" "$OUT/repeat" --k-values 6 --seeds 42 --selected-k 6 --primary-seed 42 --n-init 5 --partitions 17
+```
+
+用 `hdfs dfs -get` 取回全量与复跑批次并在开发机执行 `verify_clusters` 完成键集、标准化精度、网格评估、多机拆分与跨引擎对照：[集群验收](reports/p04/p04_cluster_acceptance.json) · [K 选型](reports/p04/p04_k_selection.json) · [原型与边界](reports/p04/p04_prototypes.json) · [HDFS 读回](reports/p04/p04_hdfs_readback.json)
+
+```sh
+python -m ghawtrace.p04.verify_clusters --profile-input "$P03_LOCAL" \
+  --spark-batch "$FULL_LOCAL" --repeat-batch "$REPEAT_LOCAL" \
+  --local-batch "$SKLEARN_LOCAL" --report-dir reports/p04
+```
+
 <a name="p05-run-scores"></a>
 
 ### P05-T01 单次运行评分
@@ -239,7 +290,7 @@ PY
 
 ## 系统设计与开发顺序
 
-万明浩交付集群清洗和分区实验，黄志成主责画像，刘陈昱交付日志覆盖、协作画像集群复算并完成 P05-T01。下一步季雨昊做聚类，龙启波做生命周期检测与回测，张锦稷做日志指纹与定位；P07 比较结构化与联合评分，P08 集成演示。UTC 创建期为 2025-08-14 至 2026-09-21，最终更新评分时点延至 2026-10-17。[分工与验收](plan.md) · [课程索引](technology_stack.md#课程资料与查阅路径) · [Git 规则](AGENTS.md)
+万明浩交付集群清洗和分区实验，黄志成主责画像，刘陈昱交付日志覆盖、协作画像集群复算并完成 P05-T01，季雨昊交付 P04 无监督聚类与 6+1 行为原型。下一步龙启波做生命周期检测与回测，张锦稷做日志指纹与定位；P07 比较结构化与联合评分，P08 集成演示。UTC 创建期为 2025-08-14 至 2026-09-21，最终更新评分时点延至 2026-10-17。[分工与验收](plan.md) · [课程索引](technology_stack.md#课程资料与查阅路径) · [Git 规则](AGENTS.md)
 
 ## 课程交付
 
