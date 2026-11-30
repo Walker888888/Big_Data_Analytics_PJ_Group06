@@ -1,5 +1,6 @@
 """Unit and regression tests for P04 workflow clustering and verification."""
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -349,12 +350,63 @@ class P04PipelineTest(unittest.TestCase):
                     profile_path, out_root, k_values=(3,), seeds=(42, 102), selected_k=3, primary_seed=42
                 )
 
+    def test_in_place_local_upgrade_preserves_v1_and_reuses_v2(self):
+        rows = _synthetic_three_cluster_rows()
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profile_path = root / "workflow_profile.parquet"
+            _write_profile_parquet(profile_path, rows)
+            out_root = root / "p04"
+            out_root.mkdir()
+
+            # Simulate an old v1 complete batch directory (no local_format_version, no outputs field).
+            v1_digest = hashlib.sha256(
+                json.dumps(
+                    {
+                        "version": VERSION,
+                        "mode": "full",
+                        "profile_sha256": sha256_file(profile_path),
+                        "k_values": [2, 3, 4],
+                        "seeds": [42, 102, 202],
+                        "selected_k": 3,
+                        "primary_seed": 42,
+                    },
+                    sort_keys=True,
+                ).encode("utf-8")
+            ).hexdigest()[:12]
+            v1_dir = out_root / f"p04-local-{v1_digest}"
+            v1_dir.mkdir()
+            for fname in ("workflow_clusters.parquet", "k_selection.json", "prototypes.json"):
+                (v1_dir / fname).write_text("legacy-v1-artifact", encoding="utf-8")
+            v1_manifest = {"status": "success", "version": VERSION, "batch_id": v1_dir.name, "rows": len(rows)}
+            (v1_dir / "manifest.json").write_text(json.dumps(v1_manifest), encoding="utf-8")
+
+            # New pipeline writes a separate v2 batch in the same output_root and keeps v1 intact.
+            res1 = run_local_pipeline(
+                profile_path, out_root, k_values=(2, 3, 4), seeds=(42, 102, 202), selected_k=3, primary_seed=42
+            )
+            self.assertFalse(res1["reused"])
+            self.assertNotEqual(Path(res1["batch_dir"]).name, v1_dir.name)
+            self.assertEqual((v1_dir / "workflow_clusters.parquet").read_text(encoding="utf-8"), "legacy-v1-artifact")
+
+            # Subsequent run with the same v2 format reuses the new batch cleanly.
+            res2 = run_local_pipeline(
+                profile_path, out_root, k_values=(2, 3, 4), seeds=(42, 102, 202), selected_k=3, primary_seed=42
+            )
+            self.assertTrue(res2["reused"])
+            self.assertEqual(res2["batch_dir"], res1["batch_dir"])
+
 
 class P04VerifyCounterexampleTest(unittest.TestCase):
     def _build_mock_spark_batch(self, root, profile_path):
         prep = preprocess_profile(profile_path)
         local_res = run_local_pipeline(
-            profile_path, root / "local", k_values=(2, 3), seeds=(42, 102), selected_k=3, primary_seed=42
+            profile_path,
+            root / "local",
+            k_values=(2, 3, 4),
+            seeds=(42, 102, 202),
+            selected_k=3,
+            primary_seed=42,
         )
         local_dir = Path(local_res["batch_dir"])
         local_clusters = pq.read_table(local_dir / "workflow_clusters.parquet").to_pylist()
@@ -382,7 +434,7 @@ class P04VerifyCounterexampleTest(unittest.TestCase):
             spark_dir / "workflow_clusters" / "part-00000.parquet",
         )
 
-        # Build standardized_features matching prep.standardized_matrix
+        # Build standardized_features matching prep.standardized_matrix and 3x3 formal grid
         std_rows = []
         grid_rows = []
         for i, (repo_id, wf_path) in enumerate(prep.multi_keys):
@@ -396,8 +448,13 @@ class P04VerifyCounterexampleTest(unittest.TestCase):
                 "workflow_path": wf_path,
                 "k2_s42": cid % 2,
                 "k2_s102": cid % 2,
+                "k2_s202": cid % 2,
                 "k3_s42": cid,
                 "k3_s102": cid,
+                "k3_s202": cid,
+                "k4_s42": cid,
+                "k4_s102": cid,
+                "k4_s202": cid,
             })
         pq.write_table(pa.Table.from_pylist(std_rows), spark_dir / "standardized_features" / "part-00000.parquet")
         pq.write_table(pa.Table.from_pylist(grid_rows), spark_dir / "grid_assignments" / "part-00000.parquet")
@@ -414,23 +471,23 @@ class P04VerifyCounterexampleTest(unittest.TestCase):
             "spark_version": "2.0.0",
             "application_id": "app-20261128000000-0001",
             "master": "spark://10.176.62.226:7077",
+            "output_uri": "hdfs://10.176.62.230:9000/data/ghawtrace/test/full/p04-app-20261128000000-0001",
             "mode": "full",
             "p03_batch_id": None,
             "p03_profile_sha256": sha256_file(profile_path),
             "rows": prep.total_rows,
             "unique_workflows": prep.total_rows,
             "partitions": 24,
-            "k_values": [2, 3],
-            "seeds": [42, 102],
+            "k_values": [2, 3, 4],
+            "seeds": [42, 102, 202],
             "selected_k": 3,
             "primary_seed": 42,
             "canonical_cluster_sizes": {str(c): sum(1 for k in prep.multi_keys if local_by_key[k]["cluster_id"] == c) for c in range(3)},
             "canonical_centers_scaled": centers,
             "k_grid_summary": [
-                {"k": 2, "seed": 42, "wsse": 50.0},
-                {"k": 2, "seed": 102, "wsse": 50.0},
-                {"k": 3, "seed": 42, "wsse": 10.0},
-                {"k": 3, "seed": 102, "wsse": 10.0},
+                {"k": k, "seed": s, "wsse": float(k * 10)}
+                for k in (2, 3, 4)
+                for s in (42, 102, 202)
             ],
             "worker_breakdown": [
                 {"worker": w, "cluster_status": st, "cluster_id": cid, "count": cnt}
@@ -501,13 +558,61 @@ class P04VerifyCounterexampleTest(unittest.TestCase):
             c_rows[c_idx] = dict(orig_row)
             pq.write_table(pa.Table.from_pylist(c_rows), c_path)
 
-            # 1c. Repeat batch duplicate key (extra row, unchanged unique key set & updated breakdown)
-            # and mismatched selected_k / primary_seed rejected
+            # 1c. Reject passing same Spark job / same application_id / same output_uri as repeat;
+            # accept distinct Spark job (even with single K=3, seed=42 and identical assignments -> ARI=1.0).
+            with self.assertRaisesRegex(ValueError, "Repeat batch path must differ"):
+                verify_p04(profile_path, spark_dir, repeat_batch=spark_dir)
+
             rep_dir = root / "repeat_batch"
             shutil.copytree(spark_dir, rep_dir)
+            with self.assertRaisesRegex(ValueError, "distinct Spark application_id"):
+                verify_p04(profile_path, spark_dir, repeat_batch=rep_dir)
+
+            rep_same_uri = dict(manifest)
+            rep_same_uri["application_id"] = "app-20261128000000-0002"
+            (rep_dir / "manifest.json").write_text(json.dumps(rep_same_uri), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "output_uri must differ"):
+                verify_p04(profile_path, spark_dir, repeat_batch=rep_dir)
+
+            # Distinct application_id + distinct output_uri + single K/seed in repeat passes cleanly
+            rep_ok = dict(manifest)
+            rep_ok["application_id"] = "app-20261128000000-0002"
+            rep_ok["output_uri"] = "hdfs://10.176.62.230:9000/data/ghawtrace/test/repeat/p04-app-20261128000000-0002"
+            rep_ok["partitions"] = 17
+            rep_ok["k_values"] = [3]
+            rep_ok["seeds"] = [42]
+            rep_ok["k_grid_summary"] = [{"k": 3, "seed": 42, "wsse": 30.0}]
+            (rep_dir / "manifest.json").write_text(json.dumps(rep_ok), encoding="utf-8")
             ok_rep = verify_p04(profile_path, spark_dir, repeat_batch=rep_dir, local_batch=local_dir)
             self.assertAlmostEqual(ok_rep["acceptance"]["repeat_run"]["ari_vs_primary"], 1.0, places=9)
+            self.assertEqual(ok_rep["acceptance"]["repeat_run"]["application_id"], "app-20261128000000-0002")
 
+            # 1d. Formal full primary batch with insufficient grid (<3 K or <3 seeds or missing col) rejected
+            for bad_k, bad_s, err_pat in (
+                ([3], [42], "at least 3 K values"),
+                ([2, 3], [42, 102, 202], "at least 3 K values"),
+                ([2, 3, 4], [42, 102], "at least 3 K values"),
+            ):
+                bad_grid_m = dict(manifest)
+                bad_grid_m["k_values"] = bad_k
+                bad_grid_m["seeds"] = bad_s
+                bad_grid_m["k_grid_summary"] = [
+                    {"k": k, "seed": s, "wsse": 10.0} for k in bad_k for s in bad_s
+                ]
+                (spark_dir / "manifest.json").write_text(json.dumps(bad_grid_m), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, err_pat):
+                    verify_p04(profile_path, spark_dir)
+            (spark_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+            grid_p = spark_dir / "grid_assignments" / "part-00000.parquet"
+            full_grid_tbl = pq.read_table(grid_p)
+            pq.write_table(full_grid_tbl.drop(["k4_s202"]), grid_p)
+            with self.assertRaisesRegex(ValueError, "Missing grid assignment column"):
+                verify_p04(profile_path, spark_dir)
+            pq.write_table(full_grid_tbl, grid_p)
+
+            # 1e. Repeat batch duplicate key (extra row, unchanged unique key set & updated breakdown)
+            # and mismatched selected_k / primary_seed rejected
             rep_c_path = rep_dir / "workflow_clusters" / "part-00000.parquet"
             rep_rows = pq.read_table(rep_c_path).to_pylist()
             dup_row = dict(rep_rows[0])
@@ -517,7 +622,7 @@ class P04VerifyCounterexampleTest(unittest.TestCase):
             for r in rep_rows:
                 bk = (r["worker"], r["cluster_status"], int(r["cluster_id"]))
                 rep_bd[bk] = rep_bd.get(bk, 0) + 1
-            rep_manifest = dict(manifest)
+            rep_manifest = dict(rep_ok)
             rep_manifest["rows"] = len(rep_rows)
             rep_manifest["unique_workflows"] = len(rep_rows)
             rep_manifest["worker_breakdown"] = [
@@ -537,7 +642,7 @@ class P04VerifyCounterexampleTest(unittest.TestCase):
 
             # Restore repeat rows, mismatch selected_k -> rejected
             pq.write_table(pa.Table.from_pylist(rep_rows[:-1]), rep_c_path)
-            rep_manifest = dict(manifest)
+            rep_manifest = dict(rep_ok)
             rep_manifest["selected_k"] = 2
             (rep_dir / "manifest.json").write_text(json.dumps(rep_manifest), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "selected_k"):

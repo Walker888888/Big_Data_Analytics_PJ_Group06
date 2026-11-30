@@ -9,7 +9,7 @@
   },
   "canonical_vs_raw_primary_ari": 1.0,
   "cross_engine": {
-    "local_batch_id": "p04-local-88627a238c88",
+    "local_batch_id": "p04-local-63379827388a",
     "selected_k": 6,
     "sklearn_cross_seed_ari_mean": 0.9963745415791717,
     "sklearn_silhouette_mean": 0.2315992040897142,

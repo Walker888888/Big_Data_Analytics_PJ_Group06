@@ -43,6 +43,7 @@ from ghawtrace.p04.spec import (
 
 
 LOCAL_OUTPUT_FILES = ("workflow_clusters.parquet", "k_selection.json", "prototypes.json")
+LOCAL_FORMAT_VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -409,6 +410,7 @@ def _load_verified_local_batch(batch_dir, expected_batch_id):
         expected = set(LOCAL_OUTPUT_FILES)
         if (
             manifest.get("status") == "success"
+            and manifest.get("local_format_version") == LOCAL_FORMAT_VERSION
             and manifest.get("batch_id") == expected_batch_id
             and set(outputs) == expected
             and all(
@@ -566,6 +568,7 @@ def run_local_pipeline(
         json.dumps(
             {
                 "version": VERSION,
+                "local_format_version": LOCAL_FORMAT_VERSION,
                 "mode": mode,
                 "profile_sha256": profile_sha256,
                 "k_values": feasible_ks,
@@ -611,6 +614,7 @@ def run_local_pipeline(
         manifest = {
             "status": "success",
             "version": VERSION,
+            "local_format_version": LOCAL_FORMAT_VERSION,
             "engine": "scikit-learn",
             "mode": mode,
             "batch_id": batch_id,

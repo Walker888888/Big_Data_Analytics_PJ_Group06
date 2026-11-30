@@ -302,12 +302,13 @@ Spark 2 上 `K=6` 的 `seed=42`（`wsse=48,738.1, sil=0.2317`）与 `seed=102`�
 
 ## 2026-11-30 · P04 PR 审查修订
 
-依据组长对 `de60d5c` 的 6 项审查意见完成以下加固与复验：
+依据刘陈昱委托 Codex 复核对 `de60d5c` 及 `da63d82` 的审查意见完成以下加固与复验：
 
 1. **数值有限性与距离/派生量独立重算（T01/T03）**：[verify_clusters.py](ghawtrace/p04/verify_clusters.py) 先检查 `standardized_features`、中心向量及距离字段非空且 `math.isfinite`，再用参考标准化向量与 `canonical_centers_scaled` 独立复算最近/次近中心及距离、校验派生 `boundary_margin` 与 `distance_ratio`，拒绝负距离或 `NaN/Inf`。
 2. **全批次重复键与参数一致性校验（T01/T02）**：统一 `_validate_cluster_rows` 在建映射前对主批次、复跑与本机对照校验总行数、唯一键集及单次运行集合，并要求复跑与本机对照与主批次一致的 `selected_k` 和 `primary_seed`。
 3. **本机批次完整产物复用校验（T01）**：[cluster_pipeline.py](ghawtrace/p04/cluster_pipeline.py) 复用及并发异常分支统一校验 `status=success`、`batch_id` 与全部输出文件清单及字节大小，缺 `workflow_clusters.parquet` 或大小不符时明确报错。
 4. **证据门控命名与动态观测期（T03）**：[spec.py](ghawtrace/p04/spec.py) 要求原型名称中的触发源、频率、耗时、失败率均由中位门限支撑，`cluster_pipeline.py` 从 `first_seen_utc`/`last_seen_utc` 动态推导 `observation_window_utc`（全量实得 `2025-08-14 to 2026-09-21 UTC`）。
 5. **文档与共享节点隔离**：[README.md](README.md#p04-clustering) 集群打包改用 `mktemp -d` 私有 `$BUNDLE` 避免共享 `/tmp` 冲突；同步更新 [plan.md](plan.md) 总览状态并修正 [history.md](history.md#p04-clustering) 最低 WSSE 表述。
+6. **批次升级兼容与复跑/主网格门禁（复审修订）**：[cluster_pipeline.py](ghawtrace/p04/cluster_pipeline.py) 单列本机格式版本 `LOCAL_FORMAT_VERSION=2` 并纳入 `batch_id`，在旧版 `.local/p04_local` 同根目录就地另发 `p04-local-63379827388a` 且二次运行 `reused=true`、旧 `p04-local-88627a238c88` 原样保留；[verify_clusters.py](ghawtrace/p04/verify_clusters.py) 强制复跑批次与主批次路径、`application_id` 及 `output_uri` 均不同，且正式 `mode=full` 主网格不少于 3 个 K、每个 K 不少于 3 个种子并全覆盖 `grid_assignments` 列。
 
-复跑 `cluster_pipeline.py` 与 `verify_clusters.py` 刷新全量报告：官方批次通过全部新校验（`max_distance_diff=1.58e-11`、`max_margin_diff=1.44e-11`、`max_ratio_diff=6.66e-12`）。[test_p04.py](tests/test_p04.py) 扩至 6 项全过（覆盖 `NaN/Inf`、`-5` 距离、`margin/ratio` 篡改、复跑/对照重复键、残缺批次复用与并发报错、原型命名反例与动态观测期）。
+复跑 `cluster_pipeline.py` 与 `verify_clusters.py` 刷新全量报告：官方批次通过全部新校验（`max_distance_diff=1.58e-11`、`max_margin_diff=1.44e-11`、`max_ratio_diff=6.66e-12`，`local_batch_id=p04-local-63379827388a`）。[test_p04.py](tests/test_p04.py) 扩至 7 项全过（覆盖 `NaN/Inf`、`-5` 距离、`margin/ratio` 篡改、复跑/对照重复键、同作业冒充复跑、正式主网格不足、就地升级复用、残缺批次报错、原型命名反例与动态观测期）。

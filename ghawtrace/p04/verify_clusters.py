@@ -29,6 +29,9 @@ from ghawtrace.p04.spec import (
     nearest_and_second_distances,
 )
 
+MIN_FORMAL_K = 3
+MIN_FORMAL_SEEDS = 3
+
 
 def _require_finite(value, context):
     if value is None:
@@ -191,6 +194,24 @@ def verify_p04(
         raise ValueError(f"Standardized feature drift {max_z_diff:.3e} exceeds {z_tol:.1e}")
 
     # 3. Exact Silhouette and cross-seed ARI over Spark 2 K x seed grid.
+    raw_k_values = [int(k) for k in manifest.get("k_values", [])]
+    raw_seeds = [int(s) for s in manifest.get("seeds", [])]
+    if not raw_k_values or len(raw_k_values) != len(set(raw_k_values)):
+        raise ValueError(f"Expected non-empty unique k_values in manifest, got {raw_k_values}")
+    if not raw_seeds or len(raw_seeds) != len(set(raw_seeds)):
+        raise ValueError(f"Expected non-empty unique seeds in manifest, got {raw_seeds}")
+    if any(k < 2 or k >= len(prep.multi_rows) for k in raw_k_values):
+        raise ValueError(f"Invalid k_values {raw_k_values} for {len(prep.multi_rows)} multi-run rows")
+    if mode == "full" and (len(raw_k_values) < MIN_FORMAL_K or len(raw_seeds) < MIN_FORMAL_SEEDS):
+        raise ValueError(
+            f"Formal full clustering requires at least {MIN_FORMAL_K} K values and "
+            f"{MIN_FORMAL_SEEDS} seeds; got k_values={raw_k_values}, seeds={raw_seeds}"
+        )
+    sel_k = int(manifest["selected_k"])
+    pri_seed = int(manifest["primary_seed"])
+    if sel_k not in raw_k_values or pri_seed not in raw_seeds:
+        raise ValueError(f"selected_k={sel_k} or primary_seed={pri_seed} not in evaluated grid")
+
     grid_rows = grid_tbl.to_pylist()
     if len(grid_rows) != len(prep.multi_rows):
         raise ValueError("Grid assignment row count mismatch")
@@ -203,31 +224,49 @@ def verify_p04(
 
     labels_by_k_seed = {}
     wsse_by_k_seed = {
-        (int(item["k"]), int(item["seed"])): float(item["wsse"])
-        for item in manifest["k_grid_summary"]
+        (int(item["k"]), int(item["seed"])): _require_finite(item.get("wsse"), f"wsse(k={item.get('k')},seed={item.get('seed')})")
+        for item in manifest.get("k_grid_summary", [])
     }
-    for k in manifest["k_values"]:
-        for seed in manifest["seeds"]:
+    grid_cols = set(grid_tbl.column_names)
+    for k in raw_k_values:
+        for seed in raw_seeds:
             col = f"k{k}_s{seed}"
-            arr = np.asarray([int(grid_by_key[key][col]) for key in prep.multi_keys], dtype=np.int32)
-            labels_by_k_seed[(int(k), int(seed))] = arr
+            if col not in grid_cols:
+                raise ValueError(f"Missing grid assignment column {col!r}")
+            if (k, seed) not in wsse_by_k_seed:
+                raise ValueError(f"Missing k_grid_summary entry for k={k}, seed={seed}")
+            vals = []
+            for key in prep.multi_keys:
+                raw_lbl = grid_by_key[key][col]
+                if raw_lbl is None:
+                    raise ValueError(f"Null grid assignment in {col} for {key}")
+                lbl = int(raw_lbl)
+                if not (0 <= lbl < k):
+                    raise ValueError(f"Out-of-range grid label {lbl} in {col} for k={k}")
+                vals.append(lbl)
+            labels_by_k_seed[(k, seed)] = np.asarray(vals, dtype=np.int32)
 
     k_selection = evaluate_k_grid(prep.standardized_matrix, labels_by_k_seed, inertias=wsse_by_k_seed)
+    sel_grid_row = next((r for r in k_selection["summary_by_k"] if int(r["k"]) == sel_k), None)
+    if sel_grid_row is None:
+        raise ValueError(f"Missing evaluation summary for selected_k={sel_k}")
+    if mode == "full":
+        _require_finite(sel_grid_row.get("silhouette_mean"), f"silhouette_mean(k={sel_k})")
+        _require_finite(sel_grid_row.get("cross_seed_ari_mean"), f"cross_seed_ari_mean(k={sel_k})")
+
     k_selection.update({
         "engine": manifest["engine"],
         "spark_version": manifest["spark_version"],
         "application_id": manifest["application_id"],
         "p03_batch_id": manifest.get("p03_batch_id"),
-        "selected_k": int(manifest["selected_k"]),
-        "primary_seed": int(manifest["primary_seed"]),
+        "selected_k": sel_k,
+        "primary_seed": pri_seed,
         "multi_run_workflows": len(prep.multi_rows),
         "single_run_workflows": len(prep.single_rows),
     })
 
     # Verify canonical distance assignments match raw primary model predictions (ARI == 1.0)
     # and independently recompute nearest/second-nearest centers, distances, margin, and ratio.
-    sel_k = int(manifest["selected_k"])
-    pri_seed = int(manifest["primary_seed"])
     ordered_centers = _validate_canonical_centers(manifest, sel_k)
     canonical_centers_scaled = {cid: ordered_centers[cid] for cid in range(sel_k)}
 
@@ -316,9 +355,19 @@ def verify_p04(
     # 4. Optional repeat batch comparison (e.g. 24 vs 17 partitions).
     repeat_report = None
     if repeat_batch is not None:
+        if Path(spark_batch).resolve() == Path(repeat_batch).resolve():
+            raise ValueError("Repeat batch path must differ from primary Spark batch")
         rep_manifest, rep_clusters_tbl, _, _ = _load_spark_batch(
             repeat_batch, profile_sha256, p03_batch_id
         )
+        primary_app = str(manifest.get("application_id") or "").strip()
+        repeat_app = str(rep_manifest.get("application_id") or "").strip()
+        if not primary_app or not repeat_app or repeat_app == primary_app:
+            raise ValueError(
+                f"Repeat batch must come from a distinct Spark application_id: {repeat_app!r} vs {primary_app!r}"
+            )
+        if manifest.get("output_uri") and rep_manifest.get("output_uri") == manifest.get("output_uri"):
+            raise ValueError(f"Repeat batch output_uri must differ from primary batch: {rep_manifest.get('output_uri')!r}")
         if (
             int(rep_manifest.get("rows", -1)) != prep.total_rows
             or int(rep_manifest.get("unique_workflows", -1)) != prep.total_rows
