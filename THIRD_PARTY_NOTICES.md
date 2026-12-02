@@ -1,6 +1,6 @@
 # 第三方软件与材料声明
 
-Python 3 管线锁定 PyArrow、NumPy 和 scikit-learn。完整许可随发行版。[依赖清单](requirements.txt)
+Python 3 管线锁定 PyArrow、NumPy 和 scikit-learn。完整许可随发行版。P08 查询环境单列于独立分支，可用 `git show 3d67c7a:requirements-p08.txt` 查锁定值、`git show 3d67c7a:THIRD_PARTY_NOTICES.md` 查传递依赖与许可。[本分支依赖](requirements.txt)
 
 ## 数据集、论文与课程材料
 
@@ -18,10 +18,10 @@ GH-AWTrace 作者依次为 Jasem Khelifi、Hao Li、Ali Ouni、Mohammed Sayagh�
 | Apache Arrow / pyarrow | 教师示例、P01–P04 Parquet、P05 复算和回放、P07 分批读写与核证。锁 25.0.1，P03/P04 另验 16.1.0/22.0.0 | [Apache-2.0 及组件](https://github.com/apache/arrow/blob/main/LICENSE.txt) |
 | NumPy | P03 分组、分位数、周面板，P04 本机标准化，P05 合成基准与参数实验、P07 训练矩阵与缺失值处理。1.26.3 与 Arrow 25.0.1 联测，P04 另验 2.2.6。集群画像和聚类无需 NumPy | [BSD-3-Clause](https://github.com/numpy/numpy/blob/main/LICENSE.txt) |
 | SQLite / sqlite3 | P02-T04 磁盘对账 run/attempt，实测 3.53.1 | [核心公有领域](https://sqlite.org/copyright.html) |
-| pandas | 教师示例 2.2.3，小规模结果分析待锁 | [BSD-3-Clause](https://github.com/pandas-dev/pandas/blob/main/LICENSE) |
-| DuckDB | 教师 SQL 接口，计划独立复算与查询，待锁 | [MIT](https://github.com/duckdb/duckdb/blob/main/LICENSE) |
+| pandas | 教师示例 2.2.3。P08 分支的 Streamlit 环境实装 3.0.6，为传递依赖 | [BSD-3-Clause](https://github.com/pandas-dev/pandas/blob/main/LICENSE) |
+| DuckDB | 教师 SQL 接口。P08 分支锁定 Python 包 2.0.1，用于独立复算与查询 Parquet | [MIT](https://github.com/duckdb/duckdb/blob/main/LICENSE) |
 | scikit-learn | P04 对照聚类、轮廓系数及跨种子/跨引擎 ARI 锁 1.6.1，复核环境传递依赖 SciPy 1.15.1、joblib 1.6.0、threadpoolctl 3.8.0 均为 BSD-3-Clause。P07 同版 Isolation Forest 已用于课程结构化基线及模拟指纹联合实验 | [BSD-3-Clause](https://github.com/scikit-learn/scikit-learn/blob/main/COPYING) |
-| Streamlit / Plotly.py | 计划交互查询、原型分布、运行及生命周期时间线，待锁 | [Streamlit Apache-2.0](https://github.com/streamlit/streamlit/blob/develop/LICENSE) · [Plotly.py MIT](https://github.com/plotly/plotly.py/blob/main/LICENSE.txt) |
+| Streamlit / Plotly.py | P08 分支锁定 Streamlit 1.68.0、Plotly.py 7.2.0，展示原型、运行、区间时间线与归档索引 | [Streamlit Apache-2.0](https://github.com/streamlit/streamlit/blob/develop/LICENSE) · [Plotly.py MIT](https://github.com/plotly/plotly.py/blob/main/LICENSE.txt) |
 
 ## 运行与开发环境
 

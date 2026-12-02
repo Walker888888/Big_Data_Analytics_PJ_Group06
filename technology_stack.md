@@ -16,7 +16,7 @@ P00–P05 已验收。Python 3 管线锁定 PyArrow 25.0.1、NumPy 1.26.3、scik
 | P05-T02/T03 生命周期 | PyArrow 读表，Python 逐工作流扫描，NumPy 合成序列测延迟/误报，真实面板逐周回放。[接口与结果](#p05-lifecycle) |
 | P06 日志指纹（计划） | 按仓库 TAR 分工，Python `tarfile/zipfile/io/re` 逐 ZIP、成员读取，避免 driver 整包解压或收集全文。Parquet 记命中、有效行数、定位及解析状态，由 attempt 汇总到 run。 |
 | P07 结构化与联合评分 | CPython 3.12.14、PyArrow 25.0.1、NumPy 1.26.3、scikit-learn 1.6.1 在开发机完成课程数据结构化基线；模拟指纹跑通同批双模型及消融。课程联合结论待 P06 与人工判读。[本项目接口](#p07-model) · [IsolationForest](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.IsolationForest.html) |
-| P08/P09 演示与协作（计划） | DuckDB 查汇总表与索引，Streamlit/Plotly.py 按工作流、run、时间展示原型、时间线、排名、证据及无日志状态。Git 管理源码、文档。[权限](AGENTS.md) |
+| P08 基础查询与 P09 演示 | 独立分支 `codex/p08`（`3d67c7a`）以 DuckDB 查询，Streamlit、Plotly.py 展示原型、每周时间线、运行评分、归档 attempt 及无归档状态。联合排名与脱敏行待接入；P09 演练和打包待办。Git 管理源码、文档。[权限](AGENTS.md) |
 
 ## 课程资料与查阅路径
 
@@ -30,7 +30,7 @@ P00–P05 已验收。Python 3 管线锁定 PyArrow 25.0.1、NumPy 1.26.3、scik
 | P04 画像聚类 | `week3.2.Kmeans.pptx` 3–8，`week4.1.机器学习.pptx` 51–57，`week4.2.聚类.pptx` 4–10 | 分配到最近中心后重算质心。量纲、初始中心、离群点和非凸簇影响解释。对 10 维特征作 log1p/标准化，用多起点（5 次）、K=4–8 × 三种子及代表/边界样本核验 K=6。[实现](ghawtrace/p04/spark_cluster.py) · [K 选型](reports/p04/p04_k_selection.json) · [MLlib](https://spark.apache.org/docs/latest/ml-clustering.html) |
 | P05-T01 历史窗口 | `week5.1_stream.pptx` 16、18–21 | Spark 批作业按工作流及最终更新时间使用 64-run 计数窗口，同刻完成共用此前窗口。[中位数与 MAD](ghawtrace/p05/score_runs.py) |
 | P06/P07 文本备选 | `week3.1.tfidf.pptx` 2–7 | 区分单篇词频、全语料文档频率。若规则遗漏重复模式，试以日志模板作词、run 作文档，仅在训练集拟合 TF-IDF，保留规则证据定位。[MLlib](https://spark.apache.org/docs/latest/ml-features.html#tf-idf) |
-| P05-T01/P08 查询 | `week7.1.交互式查询.pptx` 2–6、9–10，`week7.2.Dremel.pptx` 23、25、27 | P05 投影 Worker、状态、原因，逐批求和对账 Spark 清单。P08 拟按工作流/时间筛高分 run，按键定位 attempt、日志行。[验收](ghawtrace/p05/verify_scores.py) |
+| P05-T01/P08 查询 | `week7.1.交互式查询.pptx` 2–6、9–10，`week7.2.Dremel.pptx` 23、25、27 | P05 投影 Worker、状态、原因，逐批求和对账 Spark 清单。P08 基础页面按工作流或 run 查询，可看周序列并按键定位归档 attempt。日志行定位待 P06。[验收](ghawtrace/p05/verify_scores.py) |
 
 ## 表的粒度与分析口径
 
