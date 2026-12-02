@@ -20,7 +20,7 @@ GH-AWTrace 作者依次为 Jasem Khelifi、Hao Li、Ali Ouni、Mohammed Sayagh�
 | SQLite / sqlite3 | P02-T04 磁盘对账 run/attempt，实测 3.53.1 | [核心公有领域](https://sqlite.org/copyright.html) |
 | pandas | 教师示例 2.2.3。P08 本机由 Streamlit 引入 3.0.6，提供表格支持 | [BSD-3-Clause](https://github.com/pandas-dev/pandas/blob/main/LICENSE) |
 | DuckDB Python | 教师 SQL 接口。P08 直接锁 2.0.1，用于独立复算与查询本地 Parquet | [MIT](https://github.com/duckdb/duckdb-python/blob/main/LICENSE) |
-| scikit-learn | P04 对照聚类、轮廓系数及跨种子/跨引擎 ARI 锁 1.6.1，复核环境传递依赖 SciPy 1.15.1、joblib 1.6.0、threadpoolctl 3.8.0 均为 BSD-3-Clause。P07 计划用 Isolation Forest | [BSD-3-Clause](https://github.com/scikit-learn/scikit-learn/blob/main/COPYING) |
+| scikit-learn | P04 对照聚类、轮廓系数及跨种子/跨引擎 ARI 锁 1.6.1，复核环境传递依赖 SciPy 1.15.1、joblib 1.6.0、threadpoolctl 3.8.0 均为 BSD-3-Clause。P07 分支以同版 Isolation Forest 完成课程数据的结构化评分及模拟指纹的联合实验 | [BSD-3-Clause](https://github.com/scikit-learn/scikit-learn/blob/main/COPYING) |
 | Streamlit / Plotly.py | P08 直接锁 Streamlit 1.68.0 和 Plotly.py 7.2.0，展示工作流原型、运行、区间时间线和归档索引 | [Streamlit Apache-2.0](https://github.com/streamlit/streamlit/blob/develop/LICENSE) · [Plotly.py MIT](https://github.com/plotly/plotly.py/blob/main/LICENSE.txt) |
 
 **P08 本机传递依赖。** 以下是 macOS arm64 / CPython 3.12.14 实际安装的运行依赖。包版本、要求与源码地址可由 `python -m pip show <包名>` 和发行版的 `METADATA`、`Project-URL`、许可文件回查。Plotly.py 引入 narwhals、packaging，Streamlit 引入表格、图表和 HTTP 服务依赖。scikit-learn 在此环境解析到 SciPy 1.16.3，joblib 引入 cloudpickle。
