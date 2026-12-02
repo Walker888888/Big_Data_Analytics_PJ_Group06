@@ -1,0 +1,124 @@
+{
+  "blind_packet_roundtrip": {
+    "config": {
+      "max_locators": 1,
+      "min_rise": 2,
+      "sample_size": 2,
+      "seed": 20261202,
+      "top_k": 2
+    },
+    "input": "Invented ranks, evidence coordinates and scripted labels for 9 runs.",
+    "result": {
+      "adjudicated_by_group": {
+        "control": 2,
+        "riser": 2
+      },
+      "batch_id": "p07-verdicts-a862cdc28c5f2c2662973a025d4b53fb53df1d55834a0a9c16ac2fbe06df84c4",
+      "blind_review_attested": false,
+      "by_group": {
+        "control": {
+          "insufficient_evidence": 0,
+          "ordinary_context": 2,
+          "supported_anomaly": 0
+        },
+        "riser": {
+          "insufficient_evidence": 0,
+          "ordinary_context": 0,
+          "supported_anomaly": 2
+        }
+      },
+      "context": "Invented inputs and scripted labels; development smoke test only.",
+      "entrants_with_unresolved_evidence": [],
+      "formal_acceptance": false,
+      "mode": "sample",
+      "reliable_additional_top_k_case_observed_in_sample": null,
+      "review_batch": "p07-review-c4a9c09f80544742a3bc3e1622f5b19d79ed589fb69837542ed1dc4bc2890193",
+      "sampled_riser_entrants": 2,
+      "simulated_verdicts": true,
+      "source_kind": "fixture",
+      "status": "development_only"
+    },
+    "test_fixture": "tests/test_p07_review.py::fixture"
+  },
+  "formal_acceptance": false,
+  "model_and_ranking": {
+    "fingerprint_input": {
+      "batch_id": "fixture-fabricated-p06-signal-v1",
+      "feature_groups": {
+        "internal_retry": [
+          "fp_retry"
+        ],
+        "tool": [
+          "fp_tool"
+        ]
+      },
+      "manifest_sha256": "a78b3904a3be711d6f22d43676368ef2f8a0d8738fefdf1a49f5a925b15edf28",
+      "source_kind": "fixture",
+      "table_sha256": "c1be26e1d7efbcce6aeccf6a24caa13a9ed368facaf82374172969398d6319c4"
+    },
+    "model_rows_by_split": {
+      "evaluation": 600,
+      "train": 600,
+      "validation": 600
+    },
+    "models": [
+      "joint",
+      "structured"
+    ],
+    "outputs": {
+      "ablations.parquet": {
+        "bytes": 20885,
+        "rows": 1200,
+        "sha256": "542703b77e36fb2e2ce7a87d5865e08a2ef71872c24260deb748f9ef04b3e25d"
+      },
+      "candidates.parquet": {
+        "bytes": 1204012,
+        "rows": 30393,
+        "sha256": "a8fda7433c3978405cb6c39cc59b47e1508a9c83f5ca5d7e5db8b1ca09402aff"
+      },
+      "rankings.parquet": {
+        "bytes": 77056,
+        "rows": 1800,
+        "sha256": "dd02235054492f24b4379b9c3248d3d3565199497bb28707d544d34e8c4b5a4c"
+      }
+    },
+    "paired_batch_id": "p07-b10a89a10c6a66154d7de922013f1fad0734a0b6bea914b66ca05811b6ea2e30",
+    "recipe": {
+      "available_at_utc": "score_at_utc",
+      "base_course_batch": "p07-1c10316016c73b9e50eb11162eae172b5dc469dc9ff9e0c0bbd052a321d2245f",
+      "copied_fields": [
+        "repo_id",
+        "run_id",
+        "archive_count"
+      ],
+      "eligible_lines": 100,
+      "fp_retry": "0.9 if split == \"evaluation\" and i % 41 == 0 else (i % 7) / 60",
+      "fp_tool": "(i % 10) / 50",
+      "parsed_attempts": 1,
+      "selection": "Sort candidates with null exclusion by run_id per chronological split and take first 600. Let i=0..599 within each split."
+    },
+    "review": {
+      "batch_id": "p07-review-6a1aa4e48b83fbc3d3c2736b5278cf962cdac37124d79abf03ca0901bdd40cf1",
+      "formal_acceptance": false,
+      "mode": "full",
+      "source_kind": "fixture",
+      "split_counts": {
+        "evaluation": 600,
+        "train": 600,
+        "validation": 600
+      },
+      "status": "awaiting_p06_evidence",
+      "top_k": {
+        "control_population": 308,
+        "effective_k": 20,
+        "jaccard": 0.48148148148148145,
+        "matched_sample_per_group": 12,
+        "overlap": 13,
+        "riser_population": 227
+      },
+      "upstream_batch": "p07-b10a89a10c6a66154d7de922013f1fad0734a0b6bea914b66ca05811b6ea2e30"
+    }
+  },
+  "review_code_sha256": "82de484ad461da82712eb81ba709807b7429e14fe2bdb1e2ded18153f2bf61f7",
+  "scope": "Development fixtures only. Fingerprints, mock evidence and scripted labels do not measure course performance."
+}

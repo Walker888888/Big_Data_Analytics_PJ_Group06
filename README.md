@@ -8,6 +8,8 @@
 
 P00–P05 已验收。P01 提供共用样本；P02 完成五节点盘点、清洗、分区实验与日志覆盖审计。P03 三台 Worker 双跑 11,396 × 106 画像并独立对账，59 个 UTC 周的四表已发布 HDFS。P04 三台 Worker 将同批工作流分为 6+1 类。P05 运行评分经集群双跑与本机 Spark 4 逐键对账，生命周期检测与回测在开发机全量复现。[P04 聚类与取表](#p04-clustering) · [T01 评分](#p05-run-scores) · [T02/T03 回测](#p05-replay)
 
+P07 已在课程正式批次的归档 run 上复跑结构化基线；联合评分与人工盲审等待 P06 指纹及脱敏证据。[P07 复跑与盲审](#p07-review)
+
 代码、文档入 Git；课程群或组内共享的原件与批次另存。
 
 | 材料 | 内容 |
@@ -352,6 +354,54 @@ python -m ghawtrace.p05.parameter_evidence --p03-batch "$P03" --output "$P05_OUT
 
 T03 批次 `d6fe459c…`，12 周内报警 1,095 沉寂、339 突发、127 恢复。区间标记/对照人工阳性 35/40 对 5/31，run 高分 50/50 对随机 11/50。初始 `awaiting_review`、部分判读 `partial`，两类齐全为 `success`。逐周回放、低支持及截尾见 T03 回执，阈值敏感性见参数报告。[T02](reports/p05/p05_t02_acceptance.json) · [T03](reports/p05/p05_t03_acceptance.json) · [参数实验](reports/p05/p05_t03_parameter_evidence.json)
 
+<a id="p07-review"></a>
+### P07 归档候选、评分与盲审
+
+用已验收的 P01 全量索引、P03 历史截点和 P05-T01 集群全量评分，在 Python 3 开发机复跑。`DATA_ROOT` 指向组内取得的批次根目录。在独立 worktree 执行下列命令时，默认取主工作树的 `.local`；若三份输入另存，分别设置 `P01`、`P03`、`P05`。两个模式都从同一批全量输入选 run。[依赖](requirements.txt) · [输入摘要与环境](reports/p07/p07_structured_acceptance.json)
+
+```sh
+export DATA_ROOT="${DATA_ROOT:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.local}"
+P01="${P01:-$DATA_ROOT/p01/full-7ad7075ddaffa6b22dbc62527fef47fd39aec7373769c1ea70be6c2ce1b76ceb}"
+P03="${P03:-$DATA_ROOT/p03/p03-76f186f28bf8fb2208a4b1af2faab4df8011073df778eab7bd3f995dee9063b2}"
+P05="${P05:-$DATA_ROOT/group06-p05-FIx6sUOQ/full}"
+OUT=.local/p07
+mkdir -p "$OUT"
+batch_path() { python -c 'import json,sys; print(json.load(open(sys.argv[1]))["batch_dir"])' "$1"; }
+run_baseline() {
+  python -m ghawtrace.p07.pipeline --mode "$1" --p01 "$P01" --p03 "$P03" --p05 "$P05" \
+    --output-root "$OUT/batches" > "$OUT/$1.json" &&
+  python -m ghawtrace.p07.verify "$(batch_path "$OUT/$1.json")" --output "$OUT/$1-verified.json"
+}
+run_baseline sample && run_baseline full &&
+  python -m ghawtrace.p07.review prepare --batch-dir "$(batch_path "$OUT/full.json")" --output-root "$OUT/reviews"
+```
+
+| 模式 | 归档候选 run | 训练 | 验证 | 评估 | 结构化排名合计 |
+|---|---:|---:|---:|---:|---:|
+| `sample`（`run_id % 10 == 0`） | 3,127 | 754 | 1,197 | 1,136 | 3,087 |
+| `full`（全部归档） | 30,393 | 7,419 | 11,790 | 10,624 | 29,833 |
+
+每行按评分时间划段，只有训练段参与拟合。全量 4,112,526 个 run 中，30,427 个非空 attempt ZIP 对应 30,393 个 run；另有 4,082,133 个 run 无归档。归档候选中 87 个缺历史截点、473 个 P05 历史不足。`candidates.parquet` 留下排除原因，`rankings.parquet` 的联合分数和排名为空。样本和全量的盲审均返回 `waiting_for_p06`。[真实回执](reports/p07/p07_review_status.json)
+
+张锦稷交付固定的 P06 全量指纹与脱敏证据后，将 `P06` 设为同时含 `manifest.json`、`run_fingerprint.parquet`、`log_evidence.parquet` 的目录。用同一行集重拟合两套模型并制作盲审包。[P06 交接字段与消融口径](technology_stack.md#p07-model)
+
+```sh
+python -m ghawtrace.p07.pipeline --mode full --p01 "$P01" --p03 "$P03" --p05 "$P05" \
+  --fingerprints "$P06" --output-root "$OUT/batches" > "$OUT/paired.json"
+PAIRED=$(batch_path "$OUT/paired.json")
+python -m ghawtrace.p07.verify "$PAIRED" --output "$OUT/paired-verified.json"
+python -m ghawtrace.p07.review prepare --batch-dir "$PAIRED" --evidence-dir "$P06" \
+  --output-root "$OUT/reviews" > "$OUT/packet.json"
+REVIEW=$(batch_path "$OUT/packet.json")
+```
+
+`awaiting_blind_review` 时，协调人只交 `blind/` 和抽中案例的 P06 脱敏证据给判读者，自己保存 `private/key.jsonl` 和带排名的 `manifest.json`。收到正式课程指纹时，`prepare` 先重接 P06、复训双模型和消融，逐行核对三表。若抽中的案例均无证据定位，则保留 `awaiting_p06_evidence`。判读者按案例填写 `verdicts.template.jsonl`，用从 1 起的定位序号引用证据。将 `FILLED` 设为回填文件、`REVIEWER` 设为实际判读者姓名，经本人确认已盲判后运行下列命令。输出按组列出证据支持异常、正常上下文和证据不足的数量，另列新入榜、引用的信号组移除后排名回落的受支持案例。两组任一组均无可裁决案例时列为 `insufficient_evidence`；有入榜变化但抽样未覆盖或归因未决时，新增案例结论可为空。[盲审实现](ghawtrace/p07/review.py) · [独立模拟边界回执](reports/p07/p07_fixture_checks.json)
+
+```sh
+python -m ghawtrace.p07.review finalize --review-dir "$REVIEW" --verdicts "$FILLED" \
+  --reviewer "$REVIEWER" --attest-blind-review --output-root "$OUT/verdicts"
+```
+
 ### 教师脚本双分片抽查（可选）
 
 macOS/Linux 需 `pyarrow`、`pandas`、`unar`、教师脚本与 `runs.rar`。
@@ -380,7 +430,7 @@ PY
 
 ## 系统设计与开发顺序
 
-万明浩负责集群清洗与分区实验，黄志成主责画像，刘陈昱交付日志覆盖与运行评分、协作画像集群复算；季雨昊完成聚类，龙启波完成生命周期检测与回测。张锦稷负责 P06 日志指纹与定位，随后 P07 比较结构化与联合评分，P08 集成演示。UTC 创建期 2025-08-14 至 2026-09-21，最终更新评分延至 2026-10-17。[分工](plan.md) · [课程索引](technology_stack.md#课程资料与查阅路径) · [Git 规则](AGENTS.md)
+万明浩负责集群清洗与分区实验，黄志成主责画像，刘陈昱交付日志覆盖与运行评分、协作画像集群复算；季雨昊完成聚类，龙启波完成生命周期检测与回测。张锦稷负责 P06 日志指纹与定位，P07 已运行结构化基线，待同批真实指纹后比较联合评分，P08 集成演示。UTC 创建期 2025-08-14 至 2026-09-21，最终更新评分延至 2026-10-17。[分工](plan.md) · [课程索引](technology_stack.md#课程资料与查阅路径) · [Git 规则](AGENTS.md)
 
 ## 课程交付
 

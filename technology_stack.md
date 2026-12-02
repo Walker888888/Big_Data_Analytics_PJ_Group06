@@ -15,7 +15,7 @@ P00–P05 已验收。Python 3 管线锁定 PyArrow 25.0.1、NumPy 1.26.3、scik
 | P05-T01 运行评分 | 按工作流重分区排序，以有界窗口算中位数、MAD、重试尾频。集群 Spark 2、本机 Spark 4 各双跑，跨版本逐键一致，独立复算 751 个目标。[接口](#p05-scoring) |
 | P05-T02/T03 生命周期 | PyArrow 读表，Python 逐工作流扫描，NumPy 合成序列测延迟/误报，真实面板逐周回放。[接口与结果](#p05-lifecycle) |
 | P06 日志指纹（计划） | 按仓库 TAR 分工，Python `tarfile/zipfile/io/re` 逐 ZIP、成员读取，避免 driver 整包解压或收集全文。Parquet 记命中、有效行数、定位及解析状态，由 attempt 汇总到 run。 |
-| P07 联合评分（计划） | 协调节点以 scikit-learn IsolationForest、pandas、DuckDB 比较约三万条有日志 run 的结构化/联合模型。同样本、同切分，转换 `score_samples` 使高分表示异常。记种子、缺失率、排名、Top-K 重合，移除相关日志特征组重训并查原始证据。[接口](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.IsolationForest.html) |
+| P07 结构化与联合评分 | CPython 3.12.14、PyArrow 25.0.1、NumPy 1.26.3、scikit-learn 1.6.1 在开发机完成课程数据结构化基线；模拟指纹跑通同批双模型及消融。课程联合结论待 P06 与人工判读。[本项目接口](#p07-model) · [IsolationForest](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.IsolationForest.html) |
 | P08/P09 演示与协作（计划） | DuckDB 查汇总表与索引，Streamlit/Plotly.py 按工作流、run、时间展示原型、时间线、排名、证据及无日志状态。Git 管理源码、文档。[权限](AGENTS.md) |
 
 ## 课程资料与查阅路径
@@ -88,6 +88,27 @@ P01 六类锚点各取最小 run ID，可重叠。单次工作流按全表计，
 T02 核 P03 周表 SHA-256、字节数，检测 `run_count`。仅完整周可开始/延续沉寂。含活动的 `partial` 可结束沉寂，观测历史计入部分周，未知、出现前或空计数打断连续性。正式批次 `43009afc…` 产 11,044 段。747-run 样本以无回执开发模式产 22 段。[T02 验收](reports/p05/p05_t02_acceptance.json)
 
 T03 另核同批 `workflow_asof`、T01 同源 P02 的 `run_scores` 和 64 个十六进制字符的评分器 SHA-256。UTC 周左闭右开，2025-08-11、2026-03-30、06-29、09-21 划分基线/调参/评估（33/13/12 周），评估前冻结阈值。样本评估窗有 59 个 `unknown` workflow-week，覆盖不足。全量 `d6fe459c…` 逐周回放，9 项检查通过，沉寂/突发/恢复报警 1,095/339/127。盲判按 `sample_key` 回填，`pair_id` 仅见隐藏键。标记区间/等长对照判为变化 35/40、5/31，9 个槽无对照。高分/随机 run 判为异常 50/50、11/50。人工判读、敏感性、低支持与截尾见[回测](reports/p05/p05_t03_acceptance.json)及[参数比较](reports/p05/p05_t03_parameter_evidence.json)。
+
+<a id="p07-model"></a>
+### P07 归档候选、指纹输入及模型输出
+
+**样本与时间。** 用 P02-T04 全量覆盖回执复核 P01 输入清单和 SHA-256，用 P03-T02 回执核 `workflow_asof`，用 P05-T01 集群回执核同一 P02 批次及 24 份 `run_scores` 分片摘要。按 `run_id` 拼接并校验仓库、工作流和创建时间，每个 `(repo_id, run_id)` 折叠多个有归档的 attempt。P03 取 `cutoff_utc ≤ created_at_utc` 的最后一个同仓同路径截点。按 P05 `score_at_utc` 划 UTC 三段：2026-08-01 前训练，8 月验证，9 月 1 日起评估。无归档单列全量分母；有归档的逐 run 清单记结构化及 P06 排除原因。[选样代码](ghawtrace/p07/cohort.py) · [真实批次与摘要](reports/p07/p07_structured_acceptance.json)
+
+**P06 交接。** P07 的 `--fingerprints` 指向一个成功导出目录。`manifest.json` 提供 `status=success`、`batch_id`、`source_kind`（课程 `course` 或模拟 `fixture`）、`p01_batch`、`p02_batch`、`attempt_index_sha256`、`feature_groups`（信号组名映射至互不重叠的 `fp_*` 数值列清单）。在 `outputs` 按文件名登记 `bytes/rows/sha256`。导出目录应保留两个表：
+
+- `run_fingerprint.parquet` 每个归档 run 至多一行，含 `repo_id/run_id/archive_count/parsed_attempts/eligible_lines/available_at_utc` 和指纹列。核归档数与仓库；无行、零解析、零有效行、评分时尚不可见分别排除；有有效行但零命中方可计 0。可用指纹必须为有限非负数，观测时间界于 run 创建与评分之间。
+- `log_evidence.parquet` 用于 T03，键 `run_id/attempt/member/line_no`（行号从 1 起），如提供 `repo_id` 则交叉核对。判读者按键取 P06 脱敏摘录。证据用 `feature_groups` 或 `labels` 字符串列表标注对应组名或 `fp_*` 列名；缺标签仍可判读上下文，信号归因记为未决。P07 核同一 P06 manifest 与证据表字节数、行数和摘要，只投影定位与标签，标签留在协调人的分组对照表。正式全量同时重新读取指纹原表、与候选的逐列值及时点对账，再用训练段复算两套排名及各组消融。[适配与批次校验](ghawtrace/p07/pipeline.py) · [证据校验](ghawtrace/p07/review.py)
+
+**模型与产物。** 结构化向量含 P05 的 `elapsed_score/retry_score/n_history` 和 P03 的 `n_prior_runs/prior_runs_per_day/prior_skip_rate/prior_failure_rate/prior_retry_rate/prior_elapsed_median_seconds`。只用训练段拟合中位数填补和缺失指示，移除训练段全空、常量及正/负仿射重复列（含指示列）；相同设计复用评分，所有列均无区分力时给相等分数并按 `run_id` 破同分。Isolation Forest 用种子 42、128 棵树、每树 `min(256,训练行数)` 条；`-score_samples` 越大越异常，各段分别排序，同分以 `run_id` 升序。联合实验在同一合格行集拟合结构化与加指纹的模型，按组移除指纹后重新拟合，再比较同一评估集排名。[训练实现](ghawtrace/p07/model.py)
+
+| 批次文件 | 粒度与内容 |
+|---|---|
+| `candidates.parquet` | 每个入选归档 run 一行，含键、创建/评分/截点时间、段、归档数、特征、排除原因。 |
+| `rankings.parquet` | 每个合格 run 一行，含 `run_id/repo_id/workflow_path/score_at_utc/split` 与 `structured_score/structured_rank/joint_score/joint_rank`。仅结构化实验的两列 `joint_*` 为空。 |
+| `ablations.parquet` | 联合实验每个评估 run × 特征组一行，含 `run_id/repo_id/split/feature_group/ablated_score/ablated_rank`；仅结构化实验为 0 行。 |
+| `manifest.json` | 输入批次及 SHA-256、环境、代码摘要、模式、模型参数、分段排除计数、每表字节/行数/摘要。`verify` 重读三表核键、顺序、切分与消融覆盖。 |
+
+**盲审。** 仅在 `evaluation` 比较 Top-20 交集、Jaccard、进出榜及每组消融。排名提升 = 结构化排名 − 联合排名；默认从提升 ≥10 位和提升 ≤0 位各抽至多 12 个，取两组可得的相同数量，种子 20261202，每例至多 12 个已排序的证据定位。判读者盲于分组、排名和消融，交回异常、正常或证据不足；前两类须引用定位。正式新增案例还须进入联合 Top-K，且移除判读者所引证据对应的信号组后排名回落。逐组公布有定位、有裁决和证据不足的例数。结论限于具备同期证据的评估段抽样。缺 P06 为 `waiting_for_p06`；已配对但抽样无证据定位为 `awaiting_p06_evidence`，无可配对样本为 `no_qualifying_pairs`。若回填时某组全为证据不足，结论为 `null`、状态 `insufficient_evidence`。抽样未覆盖新入榜者或其引用与消融仍未能归因时，也保留未决结果；已观测到有证据支持且消融回落的入榜案例可单独成立。正式课程全量须由实际判读者完成并署名；样本与模拟回填仅产生 `development_only`。[复跑与交接](README.md#p07-review) · [真实等待状态](reports/p07/p07_review_status.json)
 
 ## 环境定版与复现
 

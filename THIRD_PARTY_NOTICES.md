@@ -15,12 +15,12 @@ GH-AWTrace 作者依次为 Jasem Khelifi、Hao Li、Ali Ouni、Mohammed Sayagh�
 | 软件 | 用途与实测版本 | 许可 |
 |---|---|---|
 | Spark / PySpark（SQL、MLlib） | 集群 2.0.0 清洗、画像、评分、P04 JVM 聚类。本机 4.0.1 逐键复核 P05-T01，Py4J 0.10.9.9 为 BSD-3-Clause。[Py4J](https://www.py4j.org/faq.html#what-is-the-license-of-py4j) | Apache-2.0 及发行组件。[LICENSE](https://github.com/apache/spark/blob/master/LICENSE) · [NOTICE](https://github.com/apache/spark/blob/master/NOTICE) |
-| Apache Arrow / pyarrow | 教师示例、P01–P04 Parquet、P05 复算和回放。锁 25.0.1，P03/P04 另验 16.1.0/22.0.0 | [Apache-2.0 及组件](https://github.com/apache/arrow/blob/main/LICENSE.txt) |
-| NumPy | P03 分组、分位数、周面板，P04 本机标准化，P05 合成基准与参数实验。1.26.3 与 Arrow 25.0.1 联测，P04 另验 2.2.6。集群画像和聚类无需 NumPy | [BSD-3-Clause](https://github.com/numpy/numpy/blob/main/LICENSE.txt) |
+| Apache Arrow / pyarrow | 教师示例、P01–P04 Parquet、P05 复算和回放、P07 分批读写与核证。锁 25.0.1，P03/P04 另验 16.1.0/22.0.0 | [Apache-2.0 及组件](https://github.com/apache/arrow/blob/main/LICENSE.txt) |
+| NumPy | P03 分组、分位数、周面板，P04 本机标准化，P05 合成基准与参数实验、P07 训练矩阵与缺失值处理。1.26.3 与 Arrow 25.0.1 联测，P04 另验 2.2.6。集群画像和聚类无需 NumPy | [BSD-3-Clause](https://github.com/numpy/numpy/blob/main/LICENSE.txt) |
 | SQLite / sqlite3 | P02-T04 磁盘对账 run/attempt，实测 3.53.1 | [核心公有领域](https://sqlite.org/copyright.html) |
 | pandas | 教师示例 2.2.3，小规模结果分析待锁 | [BSD-3-Clause](https://github.com/pandas-dev/pandas/blob/main/LICENSE) |
 | DuckDB | 教师 SQL 接口，计划独立复算与查询，待锁 | [MIT](https://github.com/duckdb/duckdb/blob/main/LICENSE) |
-| scikit-learn | P04 对照聚类、轮廓系数及跨种子/跨引擎 ARI 锁 1.6.1，复核环境传递依赖 SciPy 1.15.1、joblib 1.6.0、threadpoolctl 3.8.0 均为 BSD-3-Clause。P07 计划用 Isolation Forest | [BSD-3-Clause](https://github.com/scikit-learn/scikit-learn/blob/main/COPYING) |
+| scikit-learn | P04 对照聚类、轮廓系数及跨种子/跨引擎 ARI 锁 1.6.1，复核环境传递依赖 SciPy 1.15.1、joblib 1.6.0、threadpoolctl 3.8.0 均为 BSD-3-Clause。P07 同版 Isolation Forest 已用于课程结构化基线及模拟指纹联合实验 | [BSD-3-Clause](https://github.com/scikit-learn/scikit-learn/blob/main/COPYING) |
 | Streamlit / Plotly.py | 计划交互查询、原型分布、运行及生命周期时间线，待锁 | [Streamlit Apache-2.0](https://github.com/streamlit/streamlit/blob/develop/LICENSE) · [Plotly.py MIT](https://github.com/plotly/plotly.py/blob/main/LICENSE.txt) |
 
 ## 运行与开发环境
