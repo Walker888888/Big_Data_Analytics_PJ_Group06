@@ -2,25 +2,25 @@
 
 大数据分析技术期末项目 · 第 6 组 · 选题 5
 
-在课程集群分析 GitHub Agent 工作流的画像、单次异常和长期节律，用日志追查指标遗漏的案例。演示目标是从工作流回溯到 run 和日志行。
+在课程集群分析 GitHub Agent 工作流画像、运行异常和节律，用日志追查遗漏案例，演示从工作流回溯到 run 和日志行。
 
 ## 当前可用内容
 
-P00–P03、P05-T01 已验收。P01 提供共用样本；P02 完成五节点盘点、清洗、分区实验和日志覆盖审计。P03 三台 Worker 双跑的 11,396 × 106 画像与独立实现一致，含 59 个 UTC 周的四表已发布 HDFS。P05-T01 同源全量 4,112,526 行，集群双跑与本机 Spark 4 逐键一致。[评分与取表](#p05-run-scores)
+P00–P05 已验收。P01 提供共用样本；P02 完成五节点盘点、清洗、分区实验与日志覆盖审计。P03 三台 Worker 双跑 11,396 × 106 画像并独立对账，59 个 UTC 周的四表已发布 HDFS。P04 三台 Worker 将同批工作流分为 6+1 类。P05 运行评分经集群双跑与本机 Spark 4 逐键对账，生命周期检测与回测在开发机全量复现。[主仓 P04 代码与取表](https://github.com/lcy0121/Big_Data_Analytics_PJ_Group06/blob/d6519283343c161f3f9b757dc8ba1f6153d6bb1c/README.md#p04-clustering) · [T01 评分](#p05-run-scores) · [T02/T03 回测](#p05-replay)
 
-按下表文件名从课程群或组内共享目录取原件。代码、文档入 Git，原件和数据批次保存在本地或共享存储。
+代码、文档入 Git；课程群或组内共享的原件与批次另存。
 
 | 材料 | 内容 |
 |---|---|
-| `大数据分析技术项目-2026版.pptx` | 第 4 页是选题，第 5–6 页是集群、汇报与提交要求 |
-| `GHAWTrace_ref/runs.rar` | 165 个 Parquet 2.6 分片（19 列，ZSTD 压缩），4,112,526 个唯一 run，覆盖 2,969 个仓库和 11,396 个有记录的工作流 |
-| `GHAWTrace_ref/logs.rar` | 92 个仓库 TAR，内含 30,427 个非空 attempt ZIP，对应 30,393 个 run 和 475 个工作流，均可关联运行表 |
-| `GHAWTrace_ref/2611.06866v1.pdf` | 采集、日志留存与案例。25,014 个核验工作流中有 13,618 个没有观测到运行 |
-| `GHAWTrace_ref/read_runs.py` | 教师提供的整表、逐分片及 DuckDB SQL 示例，默认使用 Windows 路径 |
+| `大数据分析技术项目-2026版.pptx` | 第 4 页选题，第 5–6 页集群、汇报与提交要求 |
+| `GHAWTrace_ref/runs.rar` | 165 片 Parquet 2.6（19 列，ZSTD），4,112,526 个唯一 run，2,969 个仓库、11,396 个有记录的工作流 |
+| `GHAWTrace_ref/logs.rar` | 92 个仓库 TAR、30,427 个非空 attempt ZIP，对应 30,393 个 run、475 个工作流，均能关联运行表 |
+| `GHAWTrace_ref/2611.06866v1.pdf` | 采集、日志留存与案例；核验的 25,014 个工作流中 13,618 个未观测到运行 |
+| `GHAWTrace_ref/read_runs.py` | 教师整表、逐片、DuckDB SQL 示例，默认 Windows 路径 |
 
 ## 开发者第一次运行
 
-可直接取用共享批次。自行生成用 Python 3.12（实测 3.12.14）；解包用 `unar`。已解包可跳过 unar，将 `P01_INPUT` 指向 `runs/*.parquet` 与 `logs/*.tar` 的共同父目录。
+可直接取共享批次。自行生成用 Python 3.12（实测 3.12.14）和 `unar`。已解包时将 `P01_INPUT` 指向 `runs/*.parquet`、`logs/*.tar` 的共同父目录，跳过解包。
 
 ```sh
 python3.12 -m venv .venv
@@ -38,25 +38,25 @@ BATCH=$(python -c 'import json; print(json.load(open(".local/p01-result.json"))[
 python -m unittest discover -s tests -v
 ```
 
-- `sample/full` 均扫描原片和 TAR，返回 `batch_dir/reused`。成功批次含 manifest.json、原始列投影 runs_input.parquet、以 tar_path/tar_member 定位 ZIP 的 attempt_index.parquet，可复用。
-- 样本 747 个 run、294 条 attempt 索引。sample_manifest.json 列 run ID、六类锚点、12 个完整工作流（cohort）；按周或工作流统计用完整 cohort，合成边界例见测试。[批次约定](technology_stack.md#表的粒度与分析口径)
-- 缺 PySpark 时跳过 4 项 Spark 测试。完整回归用 JDK 21、`pip install pyspark==4.0.1` 及以下配置。
+- `sample/full` 均扫描原片和 TAR，返回 `batch_dir/reused`。可复用批次含 `manifest.json`、运行投影 `runs_input.parquet`、按 `tar_path/tar_member` 定位 ZIP 的 `attempt_index.parquet`。
+- 样本 747 个 run、294 条 attempt 索引。`sample_manifest.json` 列 run ID、六类锚点与 12 个完整工作流（cohort）。按周或工作流统计取完整 cohort，合成边界例见测试。[批次约定](technology_stack.md#表的粒度与分析口径)
+- 缺 PySpark 跳过 4 项。完整回归需 JDK 21、`pip install pyspark==4.0.1` 和以下配置。
 
 ```sh
-TZ=UTC SPARK_LOCAL_IP=127.0.0.1 PYSPARK_PYTHON="$(command -v python)" \
+TZ=UTC SPARK_LOCAL_IP=127.0.0.1 PYTHONPATH="$PWD/ghawtrace/p02:$PWD" PYSPARK_PYTHON="$(command -v python)" \
   PYSPARK_SUBMIT_ARGS='--py-files ghawtrace/p02/clean_runs.py --conf spark.ui.enabled=false --conf spark.sql.ansi.enabled=false --conf spark.sql.shuffle.partitions=4 --conf spark.driver.extraJavaOptions=-Duser.timezone=UTC --conf spark.executor.extraJavaOptions=-Duser.timezone=UTC pyspark-shell' \
   python -m unittest discover -s tests -v
 ```
 
 ### 登录课程集群
 
-在课程网络执行 `ssh root@10.176.62.226`，按提示输入教师在课程大群公布的口令，`hostname` 应返回 `node1`。各机 IP 见腾讯文档第 6 组行，连接失败按教师通知反馈节点和报错。[节点分工](technology_stack.md#环境定版与复现)
+课程网内 `ssh root@10.176.62.226`，输入课程群口令，`hostname` 应为 `node1`。IP 见腾讯文档第 6 组行；失败向教师报节点、错误。[节点分工](technology_stack.md#环境定版与复现)
 
 ### P02 集群清洗与分区实验
 
-组内 HDFS 已有全量转码输入。自行转码用 `python ghawtrace/p02/convert_for_spark2.py "$P01_INPUT/runs" .local/runs_snappy`（Python 3，13 列，Parquet 1.0/Snappy）。输入输出目录互不包含，可加正整数取前几片，`--clean-output` 先清空输出。
+HDFS 已有全量输入。自行转码用 `python ghawtrace/p02/convert_for_spark2.py "$P01_INPUT/runs" .local/runs_snappy`（Python 3，13 列，Parquet 1.0/Snappy）。输入输出目录互不包含，附正整数取前几片，`--clean-output` 清空旧输出。
 
-在 node1 仓库根目录用 Bash 运行。每次新建输出目录，以 36 个 Shuffle 分区清洗，同一不可变批次用于 24/200 分区对照。
+node1 仓库根目录用 Bash 新建输出，36 个 Shuffle 分区清洗，同批对照 24/200 分区。
 
 ```bash
 NN=hdfs://10.176.62.230:9000
@@ -79,7 +79,7 @@ for n in 24 200; do
 done
 ```
 
-烟雾作业读无表头 TSV（组键、整数），写每组行数与和。以下三个合成边界脚本在 node1 均应输出 `ALL PASS`。
+冒烟作业按组计数求和，输入无表头 TSV（组键、整数）。三个合成边界脚本应均输出 `ALL PASS`。
 
 ```bash
 printf 'alpha\t1\nalpha\t2\nbeta\t3\nbeta\t5\ngamma\t4\n' | hdfs dfs -put - "$OUT/sample.tsv"
@@ -96,27 +96,27 @@ done
 
 ### P02 日志覆盖审计
 
-Python 3 中沿用 P01 的 `BATCH` 和 `P01_INPUT`，样本与全量共用此命令。
+开发机 Python 3 沿用 P01 的 `BATCH`、`P01_INPUT`，样本/全量通用。
 
 ```sh
 python -m ghawtrace.p02.coverage --batch "$BATCH" --tar-dir "$P01_INPUT/logs" --output .local/coverage.json
 ```
 
-逐 TAR 核 ZIP、唯一 run 和工作流数，按 UTC 创建月 × 原始 event 报分子与分母。多 attempt 只覆盖一个 run，P06 据此核对解析范围。[全量报告](reports/p02/p02_t04_coverage.json)
+核各 TAR 的 ZIP、唯一 run、工作流数；按 UTC 创建月 × 原始 event 报覆盖分子、分母。多 attempt 按唯一 run 计，供 P06 对账。[全量报告](reports/p02/p02_t04_coverage.json)
 
 ### P03 工作流画像与周特征
 
-可传 P01 批次（优先读 `runs_input.parquet`）、P02 `runs_clean`、单个 Parquet 或嵌套 Hive 分区目录。必需列见[输入接口](technology_stack.md#表的粒度与分析口径)。
+输入支持 P01 批次（优先读 `runs_input.parquet`）、P02 `runs_clean`、单个 Parquet 或 Hive 嵌套分区。[必需列](technology_stack.md#表的粒度与分析口径)
 
 ```sh
 python -m ghawtrace.feature_pipeline --runs-input "$BATCH" --output-root .local/p03
 ```
 
-输出画像、事件、周面板、截点四表及含输入摘要、11 项对账的 manifest。相同输入可复用，样本约 1–3 秒，全量约 1–2 分钟。样本清单自动发现或用 `--sample-manifest` 指定；完整 cohort 可判零运行周，其余未观测周为 `unknown`。`--cutoffs` 指定截点表，`--cutoff-grid none` 停用默认网格，保留空表结构。[字段与发布](technology_stack.md#表的粒度与分析口径) · [手算例](tests/test_p03.py)
+画像、事件、周面板、截点四表与 manifest 同批，记录输入摘要及 11 项对账。同输入可复用；样本约 1–3 秒，全量约 1–2 分钟。自动发现样本清单或用 `--sample-manifest` 指定。完整 cohort 可判零运行周，其余未观测周记 `unknown`。`--cutoffs` 指定截点表；`--cutoff-grid none` 关闭默认网格，保留空表结构。[字段](technology_stack.md#表的粒度与分析口径) · [手算例](tests/test_p03.py)
 
 ### 组员取用已验收的全量表
 
-P04 取 `workflow_profile`，P05-T02/T03 可取 `workflow_week` 和 `workflow_asof`，P07 取截点特征，`workflow_event_mix` 供查事件明细。四表与成功 manifest 同批，P06 所用的 P02-T04 覆盖报告在共享根目录。下例在 node1 用 Spark 2 读回行数和 UTC 时间范围。
+P04 用 `workflow_profile`，P05 用周表与截点表，P07 用截点特征，事件明细见 `workflow_event_mix`。四表共用成功 manifest；共享根目录提供 P06 用的 P02-T04 覆盖报告。node1 用 Spark 2 核行数与 UTC 范围。
 
 ```sh
 HDFS=hdfs://10.176.62.230:9000/data/ghawtrace
@@ -128,11 +128,11 @@ FEATURES="$SHARED/p03-76f186f28bf8fb2208a4b1af2faab4df8011073df778eab7bd3f995dee
   ghawtrace/p03/read_features.py "$FEATURES"
 ```
 
-下游作业沿用 UTC 配置，加 `--py-files ghawtrace/p03/read_features.py,ghawtrace/p02/clean_runs.py`，执行 `from read_features import read_features`、`df = read_features(spark, batch_uri, "workflow_profile")`。Python 3 / PyArrow 可直接读下载后的 Parquet。
+下游沿用 UTC 配置及 `--py-files ghawtrace/p03/read_features.py,ghawtrace/p02/clean_runs.py`，通过 `from read_features import read_features`、`df = read_features(spark, batch_uri, "workflow_profile")` 读取。Python 3 / PyArrow 可直接读下载的 Parquet。
 
 ### 复跑 P03-T02 集群验收
 
-在 node1 沿用 P02 的 Bash 函数 `submit` 和 HDFS 根目录 `DATA`。各 Worker 按工作流聚合，gzip JSON 行含分区、节点和应用 ID。
+node1 沿用 P02 的 `submit`、`DATA`。Worker 按工作流聚合，gzip JSON 行含分区、节点及应用 ID。
 
 ```sh
 CLEAN_BATCH="$DATA/p02_t03_run1/batches/app-20261125190005-0027_8644c332"
@@ -147,7 +147,7 @@ hdfs dfs -get "$SPARK_OUT" "$WORK/spark-out"
 echo "$WORK"
 ```
 
-复制整个 `WORK` 到 Python 3 开发机，重设 `WORK` 后在仓库根目录重建四表，核输入摘要、多机证据、画像键值及空值。预期 `mismatches: 0`。
+复制整个 `WORK` 到 Python 3 开发机并重设路径。仓库根目录重建四表，核输入摘要、多机证据、画像键值及空值，预期 `mismatches: 0`。
 
 ```sh
 CLEAN="$WORK/app-20261125190005-0027_8644c332"
@@ -161,7 +161,7 @@ python -m ghawtrace.p03.verify_cluster --reference "$WORK"/reference/p03-* \
 
 ### P05-T01 单次运行评分
 
-P05 直接读 P02 不可变批次（JSON `_SUCCESS`、`runs_clean/`），校验标记并逐片计算 SHA-256。样本只筛目标，仍取同工作流完整历史。本机用 Python 3.12、项目依赖、PySpark 4.0.1、JDK 21。以下 Bash 沿用上节的 `WORK` 和 P01 **sample** 批次 `BATCH`；也可单独取回 `CLEAN_BATCH`，直接指定 `CLEAN`、`SAMPLE`。
+T01 核 P02 不可变批次的 JSON `_SUCCESS` 及 `runs_clean/` 逐片 SHA-256。样本筛目标，同工作流历史仍用全量。开发机 Bash 沿用完整回归环境、P03 的 `WORK` 和 P01 样本 `BATCH`；也可另取 `CLEAN_BATCH`，指定 `CLEAN`、`SAMPLE`。
 
 ```bash
 CLEAN="$WORK/app-20261125190005-0027_8644c332"
@@ -185,9 +185,9 @@ python -m ghawtrace.p05.verify_scores --clean-batch "$CLEAN" --sample-manifest "
   --repeat-batch "$OUT"/repeat/p05-* > "$OUT/acceptance.json"
 ```
 
-成功作业返回批次路径。P07/P08 确认 manifest.json 的 `status=success` 后按 run_id 连接。全量 4,112,526 个唯一 run，样本 747 个；验收逐键比较全量业务列，并从清洗记录独立复算样本和具名案例。[评分口径](technology_stack.md#p05-scoring) · [本机报告](reports/p05/p05_t01_acceptance.json)
+作业返回批次路径。P07/P08 核清单 `status=success` 后按 `run_id` 连接。全量 4,112,526 个唯一 run、样本 747 个，逐键对账业务列，从清洗记录独立复算样本与具名案例。[评分口径](technology_stack.md#p05-scoring) · [本机报告](reports/p05/p05_t01_acceptance.json)
 
-**组内取表。** 在 node1 用 PySpark 读取已发布的全量表。
+**组内取表。** node1 用 PySpark 读正式全量。
 
 ```python
 batch = "hdfs://10.176.62.230:9000/data/ghawtrace/group06-p05-FIx6sUOQ/full/p05-app-20261127011053-0038-9a9bf37e4593"
@@ -195,7 +195,7 @@ scores = spark.read.parquet(batch + "/run_scores")
 print(scores.count(), scores.select("run_id").distinct().count())  # 均为 4112526
 ```
 
-**课程集群复跑。** 在 node1 沿用 `submit`、`DATA`、`CLEAN_BATCH`，将 `SAMPLE` 指向 node1 上的 P01 样本清单。三次作业各返回一个 HDFS 批次地址。
+**集群复跑。** node1 沿用 `submit`、`DATA`、`CLEAN_BATCH`，`SAMPLE` 指向本节点 P01 样本清单。三次各返回 HDFS 批次地址。
 
 ```bash
 WORK=$(mktemp -d)
@@ -209,58 +209,74 @@ score "$OUT/full"
 score "$OUT/repeat" --partitions 17
 ```
 
-分别用 `hdfs dfs -get` 取回三个批次。在开发机将 `verify_scores` 的样本、全量、复跑参数指向导出目录，加 `--compare-local-full 本机全量批次目录`。程序逐键比跨版本业务字段，按 Worker、评分状态和原因核对落盘行数与清单。[集群验收](reports/p05/p05_t01_cluster_acceptance.json) · [HDFS 读回](reports/p05/p05_t01_hdfs_readback.json)
+开发机用 `verify_scores` 读 `hdfs dfs -get` 导出的三批，加 `--compare-local-full 本机全量批次目录`，逐键比跨版本业务字段，按 Worker、状态、原因核落盘行数。[集群验收](reports/p05/p05_t01_cluster_acceptance.json) · [HDFS 读回](reports/p05/p05_t01_hdfs_readback.json)
+
+<a name="p05-replay"></a>
 
 ### P05-T02/T03 生命周期区间与回放
 
-读取 P03 批次 `workflow_week.parquet`；T03 另读同批 `workflow_asof.parquet` 和 P05-T01 `run_scores`。只 `complete` 周参与检测，`partial` 只作端点，`before_first_observation`/`unknown` 中断连续性。样本/全量换 `--p03-batch`；相同输入复用批次。T02/T03 与 `run_scores` 的 P02 批次必须一致。
+在开发机仓库根目录用 Bash、Python 3 运行。T02 读 `workflow_week` 检测沉寂、恢复、突发。连续完整周可判沉寂或突发，正计数的 `partial` 提供活动证据；`unknown`、`before_first_observation` 中断连续性。T03 再读同批 `workflow_asof` 和同源 T01 评分。
 
-**样本口径。** P03 样本 manifest 只记行数和字节数，不能作为 `--expect-p03` 回执。冒烟时只把样本的 `workflow_week.parquet` 复制到独立空目录，T02 以无回执的开发模式运行（`verified=false`），得到 22 个区间；再用原样本目录和该 T02 批次跑 T03。T03 的评估覆盖要求每个 workflow 的评估周都有记录，样本 P03 的 59 个 workflow-week 为 `unknown`，会在生成复核表前报 `The evaluation period is not fully observed through its last complete week`。样本 T03 不写正式报告。
-
-```sh
-P03_SAMPLE=$(python -m ghawtrace.feature_pipeline --runs-input "$BATCH" --output-root .local/p03-sample \
-  | python -c 'import json,sys; print(json.load(sys.stdin)["batch_dir"])')
-mkdir -p .local/p03-sample-week
-cp "$P03_SAMPLE/workflow_week.parquet" .local/p03-sample-week/
-python -m ghawtrace.p05.lifecycle_pipeline --p03-batch .local/p03-sample-week \
-  --output-root .local/p05-lifecycle
-T02_SAMPLE=<上一条输出的 batch_dir>
-python -m ghawtrace.p05.backtest --p03-batch "$P03_SAMPLE" --lifecycle-batch "$T02_SAMPLE" \
-  --output-root .local/p05-backtest   # 预期非零退出：评估期覆盖不足
+```bash
+P05_OUT=${P05_OUT:-.local/p05-replay}
+mkdir -p "$P05_OUT"
+batch_dir() { python -c 'import json,sys; print(json.load(sys.stdin)["batch_dir"])'; }
 ```
 
-全量验收使用已验收 P03 批次和 `--expect-p03`，命令见下。
+**样本。** 沿用 P01 样本 `BATCH`。P03 清单仅记行数、字节数，取周表独跑 T02 得 22 段（`verified=false`）。评估窗含 59 个 `unknown` 工作流周，T03 预期报 `The evaluation period is not fully observed through its last complete week` 后退出。
 
-```sh
-P03=<P03 批次目录或 workflow_week.parquet>
-python -m ghawtrace.p05.lifecycle_pipeline --p03-batch "$P03" --output-root .local/p05-lifecycle \
-  --expect-p03 reports/p03/p03_t02_acceptance.json
-BATCH=<上一条输出的 batch_dir>
-# 初次运行只生成复核表，报告写到本地，不能写入库路径
-python -m ghawtrace.p05.backtest --p03-batch "$P03" --lifecycle-batch "$BATCH" \
-  --output-root .local/p05-backtest --run-scores <P05-T01 批次> \
-  --expect-p02-batch app-20261125190005-0027_8644c332 \
-  --expect-p03 reports/p03/p03_t02_acceptance.json \
-  --report .local/p05-t03-bootstrap.json
-# 填好判读后，按修订样本重跑正式报告
-python -m ghawtrace.p05.backtest --p03-batch "$P03" --lifecycle-batch "$BATCH" \
-  --output-root .local/p05-backtest --run-scores <P05-T01 批次> \
-  --expect-p02-batch app-20261125190005-0027_8644c332 \
-  --expect-p03 reports/p03/p03_t02_acceptance.json \
-  --previous-interval-review reports/p05/p05_t03_interval_verdicts_v1.csv \
-  --previous-interval-key reports/p05/p05_t03_interval_review_key.json \
-  --interval-verdicts reports/p05/p05_t03_interval_verdicts.csv \
-  --run-verdicts reports/p05/p05_t03_run_verdicts.csv \
-  --report reports/p05/p05_t03_acceptance.json
-python -m ghawtrace.p05.parameter_evidence --p03-batch "$P03" \
-  --output reports/p05/p05_t03_parameter_evidence.json
+```bash
+P03_SAMPLE=$(python -m ghawtrace.feature_pipeline --runs-input "$BATCH" --output-root .local/p03-sample | batch_dir)
+WEEK_ONLY=$(mktemp -d "$P05_OUT/sample-week.XXXXXXXX")
+cp "$P03_SAMPLE/workflow_week.parquet" "$WEEK_ONLY/"
+T02_SAMPLE=$(python -m ghawtrace.p05.lifecycle_pipeline --p03-batch "$WEEK_ONLY" --output-root "$P05_OUT/lifecycle" | batch_dir)
+python -m ghawtrace.p05.backtest --p03-batch "$P03_SAMPLE" --lifecycle-batch "$T02_SAMPLE" --output-root "$P05_OUT/backtest"
 ```
 
-`lifecycle_intervals.parquet` 每段区间一行。`review_intervals.csv` 和 `review_runs.csv` 用不含分组的 `sample_key` 绑定判读；`pair_id` 只保存在独立 key 文件。结论经 `--interval-verdicts`/`--run-verdicts` 传回；报告含逐周回放、敏感性、低支持度、截尾和人工复核统计。`--expect-p03` 同时核对 P03 验收报告中的周表和 as-of 摘要；正式报告仅在全部抽样判读完成后 `status=success`，初次为 `awaiting_review`，部分为 `partial`。[T02 报告](reports/p05/p05_t02_acceptance.json) · [T03 报告](reports/p05/p05_t03_acceptance.json)
+**正式输入。** 本机使用默认路径；其他副本设 `P03`、`P05_SCORES`。T01 取集群原批次（Spark 4 复算值相同，分片摘要不同）。
+
+```bash
+P03_REF=reports/p03/p03_t02_acceptance.json
+P03_ID=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["p03_batch"])' "$P03_REF")
+P03=${P03:-.local/p03/$P03_ID}
+P05_SCORES=${P05_SCORES:-.local/group06-p05-FIx6sUOQ/full}
+```
+
+缺批次时，在课程网从 node1 取回。
+
+```bash
+NODE=root@10.176.62.226
+SHARED=hdfs://10.176.62.230:9000/data/ghawtrace/group06_accept_xrxGyscu
+T01_URI=$(python -c 'import json; print(json.load(open("reports/p05/p05_t01_hdfs_readback.json"))["hdfs_batch"])')
+REMOTE_DIR=$(ssh "$NODE" mktemp -d)
+INPUTS=$(mktemp -d "$P05_OUT/inputs.XXXXXXXX")
+ssh "$NODE" hdfs dfs -get "$SHARED/$P03_ID" "$T01_URI" "$REMOTE_DIR" &&
+  scp -r "$NODE:$REMOTE_DIR/$P03_ID" "$NODE:$REMOTE_DIR/${T01_URI##*/}" "$INPUTS/"
+P03="$INPUTS/$P03_ID"
+P05_SCORES="$INPUTS/${T01_URI##*/}"
+```
+
+**全量复跑。** P03 回执核周表、截点表，T01 清单核 P02 来源与评分器 SHA-256。 `lifecycle_intervals.parquet` 每区间一行，批次 `43009afc…` 共 11,044 段。先生成 `review_intervals.csv`、`review_runs.csv`，再用入库裁决复现报告。`sample_key` 对齐裁决并隐藏组别，`pair_id` 只存独立键表。
+
+```bash
+T02=$(python -m ghawtrace.p05.lifecycle_pipeline --p03-batch "$P03" --output-root "$P05_OUT/lifecycle" \
+  --expect-p03 "$P03_REF" --report "$P05_OUT/p05_t02_acceptance.json" | batch_dir)
+replay() {
+  python -m ghawtrace.p05.backtest --p03-batch "$P03" --lifecycle-batch "$T02" --run-scores "$P05_SCORES" \
+    --expect-p03 "$P03_REF" --expect-p02-batch app-20261125190005-0027_8644c332 --output-root "$P05_OUT/backtest" "$@"
+}
+R=reports/p05
+replay --report "$P05_OUT/bootstrap.json"
+replay --previous-interval-review "$R/p05_t03_interval_verdicts_v1.csv" --previous-interval-key "$R/p05_t03_interval_review_key.json" \
+  --interval-verdicts "$R/p05_t03_interval_verdicts.csv" --run-verdicts "$R/p05_t03_run_verdicts.csv" --report "$P05_OUT/p05_t03_acceptance.json"
+python -m ghawtrace.p05.parameter_evidence --p03-batch "$P03" --output "$P05_OUT/p05_t03_parameter_evidence.json"
+```
+
+T03 批次 `d6fe459c…`，12 周内报警 1,095 沉寂、339 突发、127 恢复。区间标记/对照人工阳性 35/40 对 5/31，run 高分 50/50 对随机 11/50。初始 `awaiting_review`、部分判读 `partial`，两类齐全为 `success`。逐周回放、低支持及截尾见 T03 回执，阈值敏感性见参数报告。[T02](reports/p05/p05_t02_acceptance.json) · [T03](reports/p05/p05_t03_acceptance.json) · [参数实验](reports/p05/p05_t03_parameter_evidence.json)
 
 ### 教师脚本双分片抽查（可选）
 
-macOS/Linux 需 `pyarrow`、`pandas`、`unar`、教师脚本和 `runs.rar`。
+macOS/Linux 需 `pyarrow`、`pandas`、`unar`、教师脚本与 `runs.rar`。
 
 ```sh
 export PJ_SAMPLE_DIR="$(mktemp -d)"
@@ -286,8 +302,8 @@ PY
 
 ## 系统设计与开发顺序
 
-万明浩交付集群清洗和分区实验，黄志成主责画像，刘陈昱交付日志覆盖、协作画像集群复算并完成 P05-T01。下一步季雨昊做聚类，龙启波做生命周期检测与回测，张锦稷做日志指纹与定位；P07 比较结构化与联合评分，P08 集成演示。UTC 创建期为 2025-08-14 至 2026-09-21，最终更新评分时点延至 2026-10-17。[分工与验收](plan.md) · [课程索引](technology_stack.md#课程资料与查阅路径) · [Git 规则](AGENTS.md)
+万明浩负责集群清洗与分区实验，黄志成主责画像，刘陈昱交付日志覆盖与运行评分、协作画像集群复算；季雨昊完成聚类，龙启波完成生命周期检测与回测。张锦稷负责 P06 日志指纹与定位，随后 P07 比较结构化与联合评分，P08 集成演示。UTC 创建期 2025-08-14 至 2026-09-21，最终更新评分延至 2026-10-17。[分工](plan.md) · [课程索引](technology_stack.md#课程资料与查阅路径) · [Git 规则](AGENTS.md)
 
 ## 课程交付
 
-平时成绩占总评 20%，课程 PJ 占 80%（`week1.1.大数据分析技术.pptx` 第 36 页）。每组最多六人，在集群搭建实验环境，报告与系统演示合计 20–30 分钟。PPT 说明成果、过程、数据集、经验与分工，每人展示自己的实现和证据。提交**源代码及使用说明、PPT、项目文档**，截止时间和入口以教师通知为准。
+总评平时 20%、PJ 80%（`week1.1.大数据分析技术.pptx` 第 36 页）。每组至多六人，集群搭建环境，报告与系统演示共 20–30 分钟。PPT 列成果、过程、数据集、经验、分工，每人展示实现与证据。提交**源代码及使用说明、PPT、项目文档**，期限与入口依教师通知。

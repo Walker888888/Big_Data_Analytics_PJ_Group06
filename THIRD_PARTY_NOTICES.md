@@ -1,45 +1,41 @@
 # 第三方软件与材料声明
 
-Python 3 管线锁定 PyArrow、NumPy。下表注明实测、可选和计划项，完整许可随发行版。[requirements.txt](requirements.txt)
+P05 阶段锁 PyArrow、NumPy，主仓 P04 另锁 scikit-learn。完整许可随发行版。[依赖清单](requirements.txt)
 
 ## 数据集、论文与课程材料
 
-| 材料 | 来源、用途与使用范围 |
-|---|---|
-| GH-AWTrace | Jasem Khelifi、Hao Li、Ali Ouni、Mohammed Sayagh、Mohamed Aymen Saied。教师发 `runs.rar/logs.rar` 供画像与日志分析，日志为子集，上游修订待核。源仓库条款独立；数据集卡未统一授权第三方工作流和日志。[数据集与引用](https://huggingface.co/datasets/jaykay9999/GHAWTrace) |
-| *GH-AWTrace: A Large-Scale Dataset of GitHub Agentic Workflow Execution Logs* | 文档、报告、PPT 按上列顺序引五位作者、全题、2026、arXiv:2611.06866v1，说明采集方法与限制。复用图表或长段材料另核来源。[论文 v1](https://arxiv.org/abs/2611.06866v1) |
-| `GHAWTrace_ref/read_runs.py` | 教师抽样与字段示例，独立版本、作者、许可未标明。提交或公开衍生代码须注明来源，遵循课堂允许范围。 |
-| `大数据分析技术项目-2026版.pptx` | 课程分发，核对选题与考核，未见单独许可证。 |
-| 周课件（PPT/PPTX） | 课程渠道分发原件，项目按原文件名、页码引用教学方法。[课程索引](technology_stack.md#课程资料与查阅路径) |
+GH-AWTrace 作者依次为 Jasem Khelifi、Hao Li、Ali Ouni、Mohammed Sayagh、Mohamed Aymen Saied。教师分发 `runs.rar`、`logs.rar` 供画像和日志分析，日志为子集，上游修订待核。各源仓库条款独立，数据集卡未统一授权第三方工作流和日志。[数据集与引用](https://huggingface.co/datasets/jaykay9999/GHAWTrace)
 
-## 分析、实验与演示的直接依赖
+文档、报告、PPT 依上述顺序引用五位作者、*GH-AWTrace: A Large-Scale Dataset of GitHub Agentic Workflow Execution Logs*、2026、arXiv:2611.06866v1，说明采集方法及限制。复用图表或长段材料另核来源。[论文 v1](https://arxiv.org/abs/2611.06866v1)
 
-| 项目 | 用途与版本依据 | 主许可及上游依据 |
+教师的 `GHAWTrace_ref/read_runs.py` 用于抽样和字段示例，独立版本、作者及许可未标注。提交或公开衍生代码须注明来源、遵循课堂使用范围。`大数据分析技术项目-2026版.pptx` 用于核对选题与考核，未见单独许可证。周课件 PPT/PPTX 均由课程渠道分发，教学方法引用原文件名与页码。[课程索引](technology_stack.md#课程资料与查阅路径)
+
+## 分析、实验与演示
+
+| 软件 | 用途与实测版本 | 许可 |
 |---|---|---|
-| Apache Spark / PySpark（SQL、MLlib） | 集群 2.0.0 清洗、画像与评分，聚类待 P04。本机 P05 用 4.0.1 逐键复核，Python/JVM 桥 Py4J 0.10.9.9 为 BSD-3-Clause。[Py4J 许可](https://www.py4j.org/faq.html#what-is-the-license-of-py4j) | Apache-2.0 及发行组件声明。[LICENSE](https://github.com/apache/spark/blob/master/LICENSE) · [NOTICE](https://github.com/apache/spark/blob/master/NOTICE) |
-| Apache Arrow / pyarrow | 教师示例、P01–P03 Parquet 与 P05 复算。固定 25.0.1，P03 另验 16.1.0 | Apache-2.0，附带组件见 [LICENSE](https://github.com/apache/arrow/blob/main/LICENSE.txt) |
-| NumPy / numpy | P03 本机分组、分位数、周面板，1.26.3 与 Arrow 25.0.1 联测。集群画像用标准库 | BSD-3-Clause。[LICENSE](https://github.com/numpy/numpy/blob/main/LICENSE.txt) |
-| SQLite / sqlite3 | P02-T04 磁盘对账 run/attempt，Python 环境实测 3.53.1 | 核心为公有领域。[声明](https://sqlite.org/copyright.html) |
-| pandas | 教师示例实测 2.2.3，有限规模结果分析版本待锁定 | BSD-3-Clause。[LICENSE](https://github.com/pandas-dev/pandas/blob/main/LICENSE) |
-| DuckDB / duckdb | 教师 SQL 接口、计划中的独立复算与查询，待锁定 | MIT。[LICENSE](https://github.com/duckdb/duckdb/blob/main/LICENSE) |
-| scikit-learn（计划） | P04 轮廓系数、ARI，P07 Isolation Forest，待锁定 | BSD-3-Clause。[COPYING](https://github.com/scikit-learn/scikit-learn/blob/main/COPYING) |
-| Streamlit（计划） | Demo 查询交互，待锁定 | Apache-2.0。[LICENSE](https://github.com/streamlit/streamlit/blob/develop/LICENSE) |
-| Plotly.py / plotly（计划） | 原型分布、运行与生命周期时间线，待锁定 | MIT。[LICENSE](https://github.com/plotly/plotly.py/blob/main/LICENSE.txt) |
+| Spark / PySpark（SQL、MLlib） | 集群 2.0.0 清洗、画像、评分、P04 JVM 聚类。本机 4.0.1 逐键复核 P05-T01，Py4J 0.10.9.9 为 BSD-3-Clause。[Py4J](https://www.py4j.org/faq.html#what-is-the-license-of-py4j) | Apache-2.0 及发行组件。[LICENSE](https://github.com/apache/spark/blob/master/LICENSE) · [NOTICE](https://github.com/apache/spark/blob/master/NOTICE) |
+| Apache Arrow / pyarrow | 教师示例、P01–P04 Parquet、P05 复算和回放。锁 25.0.1，P03/P04 另验 16.1.0/22.0.0 | [Apache-2.0 及组件](https://github.com/apache/arrow/blob/main/LICENSE.txt) |
+| NumPy | P03 分组、分位数、周面板，P04 本机标准化，P05 合成基准与参数实验。1.26.3 与 Arrow 25.0.1 联测，P04 另验 2.2.6。集群画像和聚类无需 NumPy | [BSD-3-Clause](https://github.com/numpy/numpy/blob/main/LICENSE.txt) |
+| SQLite / sqlite3 | P02-T04 磁盘对账 run/attempt，实测 3.53.1 | [核心公有领域](https://sqlite.org/copyright.html) |
+| pandas | 教师示例 2.2.3，小规模结果分析待锁 | [BSD-3-Clause](https://github.com/pandas-dev/pandas/blob/main/LICENSE) |
+| DuckDB | 教师 SQL 接口，计划独立复算与查询，待锁 | [MIT](https://github.com/duckdb/duckdb/blob/main/LICENSE) |
+| scikit-learn | 主仓 P04 聚类、轮廓系数及 ARI 锁 1.6.1，复核环境传递依赖 SciPy 1.15.1、joblib 1.6.0、threadpoolctl 3.8.0 均为 BSD-3-Clause。P07 计划用 Isolation Forest | [BSD-3-Clause](https://github.com/scikit-learn/scikit-learn/blob/main/COPYING) |
+| Streamlit / Plotly.py | 计划交互查询、原型分布、运行及生命周期时间线，待锁 | [Streamlit Apache-2.0](https://github.com/streamlit/streamlit/blob/develop/LICENSE) · [Plotly.py MIT](https://github.com/plotly/plotly.py/blob/main/LICENSE.txt) |
 
-## 运行环境和开发工具
+## 运行与开发环境
 
-| 项目 | 使用情形及版本状态 | 许可依据 |
+| 软件 | 用途与实测版本 | 许可 |
 |---|---|---|
-| CPython、标准库 | 本机 3.12.14，P03 另验 3.12.7，集群 2.7.5。含 tarfile、zipfile、io、re | PSF License Agreement 及历史/组件许可。[官方许可](https://docs.python.org/3/license.html) |
-| The Unarchiver CLI（unar、lsar） | 本地自行提供，解包/检查 RAR | 本机包附 LGPL v2.1，Homebrew 标 LGPL-2.1-or-later。[上游](https://theunarchiver.com/command-line) · [配方](https://formulae.brew.sh/formula/unar) |
-| JVM / JDK | Spark 运行时，集群提供 Oracle JDK 1.8.0_471，本机 P05 用 OpenJDK 21 | 所选发行版 LICENSE 及第三方声明 |
-| Apache Hadoop | 集群 `hadoop version` 核验 2.7.7，HDFS 跨节点存储 | Apache-2.0 及组件许可。[LICENSE](https://github.com/apache/hadoop/blob/trunk/LICENSE.txt) |
-| Git | 版本管理，实测 2.56.1 | GPL v2，详见 [COPYING](https://github.com/git/git/blob/master/COPYING) |
+| CPython、标准库 | 本机 3.12.14，P03 3.12.7，P04 3.12.4，P05-T02/T03 3.12.10，集群 2.7.5。使用 tarfile、zipfile、io、re | [PSF 及历史/组件许可](https://docs.python.org/3/license.html) |
+| tzdata | Windows 隔离测试环境用 2026.6 补充时区数据 | [Python 包 Apache-2.0](https://github.com/python/tzdata/blob/master/LICENSE) |
+| The Unarchiver CLI | 本地自备 unar、lsar 解包或检查 RAR | 本机包附 LGPL v2.1，Homebrew 标 LGPL-2.1-or-later。[上游](https://theunarchiver.com/command-line) · [配方](https://formulae.brew.sh/formula/unar) |
+| JVM / JDK | 集群 Spark 用 Oracle JDK 1.8.0_471，本机 P05-T01 用 OpenJDK 21 | 各发行版 LICENSE 及第三方声明 |
+| Apache Hadoop | `hadoop version` 核验 2.7.7，HDFS 跨节点存储 | [Apache-2.0 及组件](https://github.com/apache/hadoop/blob/trunk/LICENSE.txt) |
+| Git | 版本管理，2.56.1 | [GPL v2](https://github.com/git/git/blob/master/COPYING) |
 
-Parquet 按实现（Spark、PyArrow、DuckDB）列示。团队特征、模型、文档的授权另定。
+Parquet 按 Spark、PyArrow、DuckDB 实现列示。团队特征、模型及文档授权另定。
 
 ## 锁定、更新与提交
 
-按分析、演示、开发用途记录包名、版本、来源、实测环境及直接/传递依赖，随增删更新。复用代码、示例、资产记作者、地址、修订、改动及许可。P09 核提交包与环境，保留版权、LICENSE、NOTICE 及外部工具来源，在[历史](history.md)记版本、日期。
-
-分类与版本依据参考刘陈昱另一项目的[第三方声明](https://github.com/lcy0121/dsh-plugin-compat-check/blob/main/THIRD_PARTY_NOTICES.md)。
+依用途登记包名、版本、来源、实测环境及直接/传递依赖，增删即更新。复用代码、示例、资产记录作者、地址、修订、改动及许可。P09 核提交包和环境，保留版权、LICENSE、NOTICE、外部工具来源，在[历史](history.md)登记日期与版本。分类和版本依据参考刘陈昱另一项目的[第三方声明](https://github.com/lcy0121/dsh-plugin-compat-check/blob/main/THIRD_PARTY_NOTICES.md)。
