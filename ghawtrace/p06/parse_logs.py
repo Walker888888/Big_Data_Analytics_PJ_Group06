@@ -76,7 +76,7 @@ def attempt_result(row, status, source=None, members=(), eligible_lines=None, er
     }
 
 
-def parse_attempt(tar, tar_member, row):
+def parse_attempt(tar, tar_member, row, collect):
     if tar_member is None:
         return attempt_result(row, "failed", error="missing_tar_member")
     if not tar_member.isfile():
@@ -84,7 +84,7 @@ def parse_attempt(tar, tar_member, row):
     if tar_member.size != row["archive_bytes"]:
         return attempt_result(row, "failed", error="archive_size_mismatch")
 
-    source, members = None, []
+    source, members, extra = None, [], {}
     try:
         with tar.extractfile(tar_member) as zipped, tempfile.SpooledTemporaryFile(
             max_size=8 * 1024 * 1024
@@ -97,17 +97,21 @@ def parse_attempt(tar, tar_member, row):
                     return attempt_result(row, "no_target_member")
                 if len({member.filename for member in members}) != len(members):
                     return attempt_result(row, "failed", source, members, error="duplicate_zip_name")
-                line_count = sum(1 for _ in iter_agent_lines(archive, members))
+                lines = iter_agent_lines(archive, members)
+                if collect is None:
+                    line_count = sum(1 for _ in lines)
+                else:
+                    line_count, extra = collect(lines)
     except UnicodeDecodeError:
         return attempt_result(row, "failed", source, members, error="invalid_utf8")
     except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, EOFError, zlib.error):
         return attempt_result(row, "failed", source, members, error="invalid_zip")
     except (OSError, tarfile.TarError):
         return attempt_result(row, "failed", source, members, error="archive_io_error")
-    return attempt_result(row, "parsed", source, members, line_count)
+    return {**attempt_result(row, "parsed", source, members, line_count), **extra}
 
 
-def parse_index(rows, input_root):
+def parse_index(rows, input_root, collect=None):
     """Scan one TAR at a time, keeping one nested ZIP and one log line open."""
     groups = defaultdict(list)
     keys = set()
@@ -137,7 +141,7 @@ def parse_index(rows, input_root):
                     if name in duplicates:
                         yield attempt_result(row, "failed", error="duplicate_tar_name")
                     else:
-                        yield parse_attempt(tar, by_name.get(name), row)
+                        yield parse_attempt(tar, by_name.get(name), row, collect)
         except FileNotFoundError:
             for row in attempts:
                 yield attempt_result(row, "failed", error="missing_tar")

@@ -5,7 +5,12 @@ from tempfile import TemporaryDirectory
 import unittest
 import zipfile
 
-from ghawtrace.p06.parse_logs import iter_agent_lines, parse_index, select_members
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from ghawtrace.inputs import ATTEMPT_INDEX_SCHEMA
+from ghawtrace.p06.fingerprint import FEATURE_GROUPS, collect_fingerprint, export_sample
+from ghawtrace.p06.parse_logs import LogLine, iter_agent_lines, parse_index, select_members
 
 
 def make_zip(contents):
@@ -83,6 +88,99 @@ class ParseLogsTests(unittest.TestCase):
             ("failed", None, "missing_tar_member"), ("failed", None, "invalid_tar_path"),
             ("failed", None, "missing_tar"),
         ])
+
+
+
+class FingerprintTests(unittest.TestCase):
+    def test_counts_typed_events_and_preserves_only_safe_evidence(self):
+        records = [
+            "[info] Retry attempt 2/3 for gateway https://private.invalid/token",
+            "[claude-runner] 2026-12-02T10:15:30.123 retry 2/3: wait before new attempt",
+            "[claude-runner] 2026-12-02T10:15:30.123 retry 2/3: reached max retries",
+            '[litellm-gh-aw-proxy] HTTP Request: POST http://secret.invalid/v1 "HTTP/1.1 429 Too Many Requests"',
+            '{"type":"error","error":{"type":"overloaded_error","message":"secret payload"}}',
+            "└ Command blocked: echo PRIVATE ARGUMENT",
+            '{"type":"tool.execution_complete","data":{"success":false,"error":{"code":"policy_denied"}}}',
+            "[copilot-runner] attempt 1: no output produced",
+            "[copilot-runner] attempt 2: final report not generated",
+        ]
+        lines = [
+            LogLine("3_agent.txt", number, f"2026-12-02T10:15:30.123Z {record}")
+            for number, record in enumerate(records, 1)
+        ]
+        count, result = collect_fingerprint(lines)
+        self.assertEqual(count, 9)
+        for group in FEATURE_GROUPS:
+            self.assertEqual(result[f"fp_{group}_count"], 2)
+            self.assertAlmostEqual(result[f"fp_{group}_per_100_lines"], 200 / 9)
+        evidence = result["_evidence"]
+        self.assertEqual([row["line_no"] for row in evidence], [1, 2, 4, 5, 6, 7, 8, 9])
+        self.assertIn("HTTP 429", evidence[2]["redacted_excerpt"])
+        for value in ("private.invalid", "secret.invalid", "secret payload", "PRIVATE ARGUMENT"):
+            self.assertNotIn(value, repr(evidence))
+
+    def test_quoted_report_configuration_and_normal_activity_are_ignored(self):
+        records = [
+            'echo "[info] Retry attempt 1/3"',
+            "> [info] Retry attempt 1/3",
+            "\x60\x60\x60text",
+            "└ Command blocked: quoted failure",
+            "\x60\x60\x60",
+            '{"type":"assistant","message":"permission denied, no report"}',
+            '{"type":"error","role":"assistant","error":{"type":"rate_limit_error"}}',
+            '{"type":"tool.execution_complete","data":{"success":true,"message":"tool denied"}}',
+            "retries: 3",
+            "[info] Retrying gateway (announcement)",
+            "[info] gateway recovered after retry attempt 2",
+            '[litellm-gh-aw-proxy] HTTP Request: POST https://example.invalid "HTTP/1.1 200 OK"',
+            "[copilot-runner] report produced and workflow completed",
+        ]
+        count, result = collect_fingerprint(LogLine("3_agent.txt", i, text)
+                                            for i, text in enumerate(records, 1))
+        self.assertEqual(count, len(records))
+        self.assertEqual(result["_evidence"], [])
+        for group in FEATURE_GROUPS:
+            self.assertEqual(result[f"fp_{group}_count"], 0)
+            self.assertEqual(result[f"fp_{group}_per_100_lines"], 0.0)
+        _, empty = collect_fingerprint([])
+        self.assertIsNone(empty["fp_internal_retry_per_100_lines"])
+
+    def test_failed_attempt_drops_partial_fingerprint_and_evidence(self):
+        payloads = [
+            make_zip({"3_agent.txt": b"[info] Retry attempt 1/3\n\xff\n"}),
+            make_zip({"3_agent.txt": "[info] Retry attempt 1/3\n"}),
+            make_zip({"agent/system.txt": "environment metadata\n"}),
+        ]
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            inputs = root / "inputs"
+            inputs.mkdir()
+            rows = []
+            with tarfile.open(inputs / "repo.tar", "w") as tar:
+                for i, payload in enumerate(payloads, 1):
+                    member = tarfile.TarInfo(f"{i}.zip")
+                    member.size = len(payload)
+                    tar.addfile(member, BytesIO(payload))
+                    rows.append(dict(
+                        run_id=i, attempt=1, repo_id=1, tar_path="repo.tar",
+                        tar_member=member.name, archive_bytes=len(payload),
+                    ))
+            batch = root / "p01"
+            batch.mkdir()
+            index = batch / "attempt_index.parquet"
+            pq.write_table(pa.Table.from_pylist(rows, schema=ATTEMPT_INDEX_SCHEMA), index)
+            output = root / "p06"
+            manifest = export_sample(index, inputs, output)
+            fingerprints = pq.read_table(output / "attempt_fingerprint.parquet").to_pylist()
+            evidence = pq.read_table(output / "log_evidence.parquet").to_pylist()
+            self.assertEqual(manifest, export_sample(index, inputs, root / "repeat"))
+            self.assertEqual(manifest["parse_status_counts"], {
+                "failed": 1, "parsed": 1, "no_target_member": 1,
+            })
+            with self.assertRaises(FileExistsError):
+                export_sample(index, inputs, output)
+        self.assertEqual([row["fp_internal_retry_count"] for row in fingerprints], [None, 1, None])
+        self.assertEqual([(row["run_id"], row["line_no"]) for row in evidence], [(2, 1)])
 
 
 if __name__ == "__main__":

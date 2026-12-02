@@ -372,6 +372,21 @@ python -m unittest discover -s tests -p test_p06.py -v
 
 `attempt_parse.parquet` 每个输入 attempt 一行，记录解析状态、采用的成员、有效行数及错误类别。课程样本 294 条中成功解析 115 条，无目标日志 179 条，失败 0 条。解析器在内存中提供原始成员名、行号和文本，状态表只保留定位及计数。[解析口径](technology_stack.md#p06-parser)
 
+<a id="p06-fingerprint"></a>
+### P06-T02 样本日志指纹与脱敏证据
+
+沿用 T01 的 `$BATCH` 和 `$P01_INPUT`。输出目录应为新目录，复跑改用另一个目录。
+
+```sh
+python -m ghawtrace.p06.fingerprint \
+  --attempt-index "$BATCH/attempt_index.parquet" \
+  --input-root "$P01_INPUT" \
+  --output-dir .local/p06/t02-sample
+python -m unittest discover -s tests -p test_p06.py -v
+```
+
+`attempt_fingerprint.parquet` 每个 attempt 一行，`log_evidence.parquet` 每个命中行一行，`manifest.json` 记录输入索引、规则版本和产物摘要。课程样本 294 条 attempt 中，115 条可解析，64 条命中至少一个信号，证据共 694 行。T03 再按 run 归并并生成 P07 正式交接批次。[口径与限制](technology_stack.md#p06-fingerprint-contract)
+
 <a id="p07-review"></a>
 ### P07 归档候选、评分与盲审
 

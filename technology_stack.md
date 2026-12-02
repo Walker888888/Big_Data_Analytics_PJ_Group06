@@ -14,7 +14,7 @@ P00–P05 已验收。Python 3 锁 PyArrow 25.0.1、NumPy 1.26.3、scikit-learn 
 | P04 聚类 | 集群 Python 2.7.5 缺 NumPy；Spark 2.0.0 的 `StandardScalerModel.transform(withMean=True)` 拒绝 `SparseVector`。Py4J 调 JVM MLlib 的 VectorAssembler、StandardScaler.fit、KMeans，用 Spark SQL 标准化。Python 3 核距离、轮廓系数、跨种子/引擎 ARI，以原始单位解释质心、簇规模及代表样本。Spark ClusteringEvaluator 始于 2.3.0。[输入与输出](#p04-clustering) · [Evaluator](https://spark.apache.org/docs/latest/api/python/reference/api/pyspark.ml.evaluation.ClusteringEvaluator.html) |
 | P05-T01 运行评分 | 按工作流重分区排序，以有界窗口算中位数、MAD、重试尾频。集群 Spark 2、本机 Spark 4 各双跑，跨版本逐键一致，独立复算 751 个目标。[接口](#p05-scoring) |
 | P05-T02/T03 生命周期 | PyArrow 读表，Python 逐工作流扫描，NumPy 合成序列测延迟/误报，真实面板逐周回放。[接口与结果](#p05-lifecycle) |
-| P06 日志解析与指纹 | 解析按仓库 TAR 逐 ZIP、成员处理，用 Python `tarfile/zipfile` 和 PyArrow 输出状态表，已过课程样本。信号与全量 run 汇总待 T02/T03。[解析口径](#p06-parser) |
+| P06 日志解析与指纹 | 解析按仓库 TAR 逐 ZIP、成员处理，用 Python `tarfile/zipfile` 和 PyArrow 输出状态表，T01 解析与 T02 信号已过课程样本，T03 待全量 run 汇总。[解析口径](#p06-parser) · [指纹口径](#p06-fingerprint-contract) |
 | P07 联合评分 | 开发机 CPython 3.12.14 和上述锁定依赖（实现 `0753f0d`）在 29,833 个 run 上复跑结构化 Isolation Forest，以负 `score_samples` 在评分时间段内排名。双模型用同一 P06 可用行集和切分，比较 Top-K，移除各指纹组重训并追查脱敏行。模拟已验，正式实验待 P06-T03。[本项目接口](#p07-model) · [IsolationForest](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.IsolationForest.html) |
 | P08 复跑与查询 | SSH/SCP 编排开发机与课程 Spark 2/HDFS，DuckDB 2.0.1 核查 Parquet。Streamlit 1.68.0、Plotly.py 7.2.0 展示画像、周告警、run、attempt。可选 P06/P07 接入脱敏证据与排名，已验真实结构化及模拟配对批次。[基础复跑](README.md#p08-replay) · [证据与排名](README.md#p08-advanced) |
 | P09 演示与协作（计划） | Git 管理源码、文档，按贡献编制报告和演示。[权限](AGENTS.md) |
@@ -97,6 +97,13 @@ T03 另核同批 `workflow_asof`、T01 同源 P02 的 `run_scores` 和 64 个十
 按 P01 索引分组逐个打开仓库 TAR，每次仅读一个 attempt ZIP。Agent 有整 job 日志（如 `3_agent.txt`）时使用该来源，缺整 job 时读 `agent/` 下的步骤日志，`agent/system.txt` 作为系统元数据跳过。避免同时统计 job 与步骤日志，保留同一来源内不同位置的重复行。UTF-8 严格解码，支持起始 BOM；有效行排除空白，原始行号按文件从 1 起算。
 
 `attempt_parse.parquet` 沿用索引键及归档位置，增加 `parse_status`、`source_kind`（`job/step`）、`members`、`eligible_lines`、`error_code`，并在 Parquet 元数据中记录解析器版本和索引 SHA-256。`parsed` 时有效行可为 0，`no_target_member/failed` 时为空。文件损坏、编码错误、缺归档或成员均保留逐 attempt 状态。[复跑](README.md#p06-parse)
+
+<a id="p06-fingerprint-contract"></a>
+### P06-T02 信号与脱敏规则
+
+复用 T01 所选 Agent 日志。T02 匹配运行器重试、网关错误响应与重试、明确的工具阻断、未产出 Agent 输出或报告，以及有对应类型或错误码的结构化事件。匹配按原始行计数，同一行同一标签至多一次；重试预告和总结、配置、围栏内引用、普通消息及工具参数不作为事件。不同组件的重试或错误日志分别计其命中行，不能从行数推断唯一故障数。样本的工具阻断仅命中一行，规则可能漏掉其他写法；无命中表示当前规则未触发。
+
+每个信号保留 `fp_<signal>_count` 与 `fp_<signal>_per_100_lines`。频率以 T01 的非空行为分母，包括未匹配和引用行。已解析且有行但无命中记 0，零有效行时频率为空；没有目标日志或尝试解析失败时，全部指纹列为空且无证据。证据保留 `repo_id/run_id/attempt/member/line_no` 和标签，摘录只显示固定触发短语及白名单错误类型或 HTTP 状态。[样本入口](README.md#p06-fingerprint)
 
 ### P07 归档候选、指纹输入及模型输出
 
