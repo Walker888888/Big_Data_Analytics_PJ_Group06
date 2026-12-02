@@ -357,6 +357,21 @@ python -m ghawtrace.p05.parameter_evidence --p03-batch "$P03" --output "$P05_OUT
 
 T03 批次 `d6fe459c…`，12 周内报警 1,095 沉寂、339 突发、127 恢复。区间标记/对照人工阳性 35/40 对 5/31，run 高分 50/50 对随机 11/50。初始 `awaiting_review`、部分判读 `partial`，两类齐全为 `success`。逐周回放、低支持及截尾见 T03 回执，阈值敏感性见参数报告。[T02](reports/p05/p05_t02_acceptance.json) · [T03](reports/p05/p05_t03_acceptance.json) · [参数实验](reports/p05/p05_t03_parameter_evidence.json)
 
+<a id="p06-parse"></a>
+### P06-T01 执行日志解析
+
+用 P01 成功批次的 `attempt_index.parquet` 和对应的输入根目录（下含 `logs/*.tar`）。从仓库根目录运行：
+
+```sh
+python -m ghawtrace.p06.parse_logs \
+  --attempt-index "$BATCH/attempt_index.parquet" \
+  --input-root "$P01_INPUT" \
+  --output .local/p06/attempt_parse.parquet
+python -m unittest discover -s tests -p test_p06.py -v
+```
+
+`attempt_parse.parquet` 每个输入 attempt 一行，记录解析状态、采用的成员、有效行数及错误类别。课程样本 294 条中成功解析 115 条，无目标日志 179 条，失败 0 条。解析器在内存中提供原始成员名、行号和文本，状态表只保留定位及计数。[解析口径](technology_stack.md#p06-parser)
+
 <a id="p07-review"></a>
 ### P07 归档候选、评分与盲审
 
