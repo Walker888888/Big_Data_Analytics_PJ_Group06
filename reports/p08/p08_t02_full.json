@@ -1,0 +1,125 @@
+{
+  "task": "P08-T02",
+  "status": "success",
+  "duckdb_version": "2.0.1",
+  "sources": {
+    "mode": "full",
+    "p01": "full-7ad7075ddaffa6b22dbc62527fef47fd39aec7373769c1ea70be6c2ce1b76ceb",
+    "p03": "p03-0655cad6398456fffb1dfb655e7f7cf4594936488710292e65b19ab427928280",
+    "p04": "app-20261202012513-0051",
+    "cluster_engine": "Spark MLlib",
+    "p02": "app-20261202010901-0048_7fbbdb78",
+    "scores": "app-20261202012132-0050",
+    "p01_artifact_sha256": {
+      "attempt_index.parquet": "6aa3818e854828d19f013e86be9e01216849ba53e12bd23246395ed0e1035c4e",
+      "runs_input.parquet": "9907ba1983f35d6fc36c976a68454f91f79f1735a1914c4a93331ccc9e87ccd2"
+    },
+    "scorer_sha256": "b9431a1d00ea5ac6aea7e14eeaffb17749e3794ea8c761298fe5c6f538315d41",
+    "lifecycle": "p05-lifecycle-e3887c19d435a52318f5935171df7e94d0952d16abd7d6ce1b1357d95daab7a6",
+    "lifecycle_upstream_verified": true,
+    "rows": {
+      "runs": 4112526,
+      "attempts": 30427,
+      "profiles": 11396,
+      "weeks": 672364,
+      "intervals": 11044,
+      "clusters": 11396,
+      "scores": 4112526
+    }
+  },
+  "cases": [
+    {
+      "run_id": 29189310525,
+      "repo_id": 1059472549,
+      "workflow_path": ".github/workflows/pr-review-panel.lock.yml",
+      "prototype": {
+        "id": 4,
+        "name": "Webhook高频触发且高跳过短任务",
+        "workflows": 1183,
+        "rationale": "由 Webhook 事件主导（webhook_share>=0.70），高频运行（run_count>=60）但 skipped_rate>=0.50 且中位耗时<=30s。"
+      },
+      "weeks": 59,
+      "alarms": 1,
+      "interval_statuses": {
+        "detected": 1,
+        "spike": 1
+      },
+      "score": 0.9980805075747837,
+      "score_status": "scored",
+      "reason": "longer_elapsed",
+      "archive_status": "indexed",
+      "evidence_status": "awaiting_p06",
+      "attempts": [
+        {
+          "attempt": 1,
+          "tar_path": "logs/1059472549.tar",
+          "tar_member": "29189310525/attempt-1.zip",
+          "archive_bytes": 125894
+        },
+        {
+          "attempt": 2,
+          "tar_path": "logs/1059472549.tar",
+          "tar_member": "29189310525/attempt-2.zip",
+          "archive_bytes": 88144
+        },
+        {
+          "attempt": 3,
+          "tar_path": "logs/1059472549.tar",
+          "tar_member": "29189310525/attempt-3.zip",
+          "archive_bytes": 88136
+        },
+        {
+          "attempt": 4,
+          "tar_path": "logs/1059472549.tar",
+          "tar_member": "29189310525/attempt-4.zip",
+          "archive_bytes": 125866
+        }
+      ]
+    },
+    {
+      "run_id": 16963156550,
+      "repo_id": 1036865607,
+      "workflow_path": ".github/workflows/terminal-stylist.lock.yml",
+      "prototype": {
+        "id": 2,
+        "name": "高频日常定时较长耗时混合结果任务",
+        "workflows": 1618,
+        "rationale": "日级定时为主、活跃天比例>=0.70、run_count>=60、中位耗时>=180s，且失败率呈混合分布（0.30–0.70）。"
+      },
+      "weeks": 59,
+      "alarms": 1,
+      "interval_statuses": {
+        "detected": 1,
+        "low_support": 1
+      },
+      "score": null,
+      "score_status": "unscored",
+      "reason": "skipped",
+      "archive_status": "no_archive",
+      "evidence_status": "no_archive",
+      "attempts": []
+    },
+    {
+      "run_id": 17621116514,
+      "repo_id": 1054086783,
+      "workflow_path": ".github/workflows/update-docs.lock.yml",
+      "prototype": {
+        "id": -1,
+        "name": "单次运行（观测期仅见1次）",
+        "workflows": 1186,
+        "rationale": "在 2025-08-14 to 2026-09-21 UTC 观测窗口内仅记录到 1 次运行，无运行间隔与节律统计量，单独隔离追踪。"
+      },
+      "weeks": 59,
+      "alarms": 0,
+      "interval_statuses": {
+        "low_support": 1
+      },
+      "score": null,
+      "score_status": "unscored",
+      "reason": "insufficient_history",
+      "archive_status": "no_archive",
+      "evidence_status": "no_archive",
+      "attempts": []
+    }
+  ]
+}

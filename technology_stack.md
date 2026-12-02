@@ -15,8 +15,9 @@ P00–P05 已验收。Python 3 管线锁定 PyArrow 25.0.1、NumPy 1.26.3、scik
 | P05-T01 运行评分 | 按工作流重分区排序，以有界窗口算中位数、MAD、重试尾频。集群 Spark 2、本机 Spark 4 各双跑，跨版本逐键一致，独立复算 751 个目标。[接口](#p05-scoring) |
 | P05-T02/T03 生命周期 | PyArrow 读表，Python 逐工作流扫描，NumPy 合成序列测延迟/误报，真实面板逐周回放。[接口与结果](#p05-lifecycle) |
 | P06 日志指纹（计划） | 按仓库 TAR 分工，Python `tarfile/zipfile/io/re` 逐 ZIP、成员读取，避免 driver 整包解压或收集全文。Parquet 记命中、有效行数、定位及解析状态，由 attempt 汇总到 run。 |
-| P07 联合评分（计划） | 协调节点以 scikit-learn IsolationForest、pandas、DuckDB 比较约三万条有日志 run 的结构化/联合模型。同样本、同切分，转换 `score_samples` 使高分表示异常。记种子、缺失率、排名、Top-K 重合，移除相关日志特征组重训并查原始证据。[接口](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.IsolationForest.html) |
-| P08/P09 演示与协作（计划） | DuckDB 查汇总表与索引，Streamlit/Plotly.py 按工作流、run、时间展示原型、时间线、排名、证据及无日志状态。Git 管理源码、文档。[权限](AGENTS.md) |
+| P07 联合评分 | 固定分支 `codex/p07` 的 `0753f0d` 已在 29,833 个 run 上复跑结构化 Isolation Forest，取负 `score_samples`，按评分时点切分并记录各段排名。正式双模型共用 P06 解析可用的行集与切分，比较 Top-K，按指纹组移除特征重训并回查脱敏行。等待 P06-T03。[接口](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.IsolationForest.html) |
+| P08 基础复跑与查询 | SSH/SCP 编排开发机和课程 Spark 2/HDFS，DuckDB 2.0.1 独立复核 Parquet 并按键查询。Streamlit 1.68.0、Plotly.py 7.2.0 展示原型分布、每周运行与区间告警、单 run 评分原因及归档 attempt。P06 脱敏证据和 P07 联合评分待接入。[复跑与查询](README.md#p08-replay) |
+| P09 演示与协作（计划） | Git 管理源码、文档，按贡献编制报告和演示。[权限](AGENTS.md) |
 
 ## 课程资料与查阅路径
 
@@ -30,7 +31,7 @@ P00–P05 已验收。Python 3 管线锁定 PyArrow 25.0.1、NumPy 1.26.3、scik
 | P04 画像聚类 | `week3.2.Kmeans.pptx` 3–8，`week4.1.机器学习.pptx` 51–57，`week4.2.聚类.pptx` 4–10 | 分配到最近中心后重算质心。量纲、初始中心、离群点和非凸簇影响解释。对 10 维特征作 log1p/标准化，用多起点（5 次）、K=4–8 × 三种子及代表/边界样本核验 K=6。[实现](ghawtrace/p04/spark_cluster.py) · [K 选型](reports/p04/p04_k_selection.json) · [MLlib](https://spark.apache.org/docs/latest/ml-clustering.html) |
 | P05-T01 历史窗口 | `week5.1_stream.pptx` 16、18–21 | Spark 批作业按工作流及最终更新时间使用 64-run 计数窗口，同刻完成共用此前窗口。[中位数与 MAD](ghawtrace/p05/score_runs.py) |
 | P06/P07 文本备选 | `week3.1.tfidf.pptx` 2–7 | 区分单篇词频、全语料文档频率。若规则遗漏重复模式，试以日志模板作词、run 作文档，仅在训练集拟合 TF-IDF，保留规则证据定位。[MLlib](https://spark.apache.org/docs/latest/ml-features.html#tf-idf) |
-| P05-T01/P08 查询 | `week7.1.交互式查询.pptx` 2–6、9–10，`week7.2.Dremel.pptx` 23、25、27 | P05 投影 Worker、状态、原因，逐批求和对账 Spark 清单。P08 拟按工作流/时间筛高分 run，按键定位 attempt、日志行。[验收](ghawtrace/p05/verify_scores.py) |
+| P05-T01/P08 查询 | `week7.1.交互式查询.pptx` 2–6、9–10，`week7.2.Dremel.pptx` 23、25、27 | P05 投影 Worker、状态、原因，逐批求和对账 Spark 清单。P08 按仓库与工作流查周序列，按 run 查评分，按仓库与 run 定位归档 attempt。[P05 验收](ghawtrace/p05/verify_scores.py) · [P08 查询](ghawtrace/p08/query.py) |
 
 ## 表的粒度与分析口径
 
@@ -88,6 +89,16 @@ P01 六类锚点各取最小 run ID，可重叠。单次工作流按全表计，
 T02 核 P03 周表 SHA-256、字节数，检测 `run_count`。仅完整周可开始/延续沉寂。含活动的 `partial` 可结束沉寂，观测历史计入部分周，未知、出现前或空计数打断连续性。正式批次 `43009afc…` 产 11,044 段。747-run 样本以无回执开发模式产 22 段。[T02 验收](reports/p05/p05_t02_acceptance.json)
 
 T03 另核同批 `workflow_asof`、T01 同源 P02 的 `run_scores` 和 64 个十六进制字符的评分器 SHA-256。UTC 周左闭右开，2025-08-11、2026-03-30、06-29、09-21 划分基线/调参/评估（33/13/12 周），评估前冻结阈值。样本评估窗有 59 个 `unknown` workflow-week，覆盖不足。全量 `d6fe459c…` 逐周回放，9 项检查通过，沉寂/突发/恢复报警 1,095/339/127。盲判按 `sample_key` 回填，`pair_id` 仅见隐藏键。标记区间/等长对照判为变化 35/40、5/31，9 个槽无对照。高分/随机 run 判为异常 50/50、11/50。人工判读、敏感性、低支持与截尾见[回测](reports/p05/p05_t03_acceptance.json)及[参数比较](reports/p05/p05_t03_parameter_evidence.json)。
+
+### P08 批次复跑与查询接口
+
+全量编排从同一份 `runs/`、`logs/` 出发。开发机创建 P01、审计覆盖和转码，node1 向课程集群提交 P02 清洗、P03 画像、P05 评分及 P04 主跑/分区复跑，HDFS 批次导回开发机后核对 P03 四表与 Spark 画像、P04 距离/原型、P05-T02 区间和 T03 回放。T03 按样本键复用原判读者的裁决。分步记录见 `replay.json` 和对应日志，独立复算见 `checked.json`。[编排](ghawtrace/p08/replay.py) · [集群阶段](ghawtrace/p08/cluster.sh) · [复核](ghawtrace/p08/verify_replay.py)
+
+两轮各自使用新的 P02 批次与 Spark 应用。DuckDB 按业务键比较 P03 四表、P05 评分业务列和生命周期区间，另核对盲审抽样及原有裁决。Worker 归属随调度变化，按轮记实产行数。P04 在两轮主跑之间、各轮主跑与分区复跑之间均计算标签一致率与调整兰德指数，保留每类规模及差异数。[比较程序](ghawtrace/p08/compare_runs.py) · [两轮结果](reports/p08/p08_t01_replay_comparison.json)
+
+查询配置记 `mode,p01,p03,p04,scores,lifecycle`，路径相对配置文件。样本校验 P01 清单的 run ID 与 P03、T01 引用的清单摘要，P03 直接读取 P01 投影时再核该文件摘要。全量以 `coverage_report` 校验 P01 运行表与归档索引的 SHA-256，旧配置默认使用课程固定覆盖回执。再以 `p03_report` 核 P02 批次、清洗分片清单摘要、画像和周表摘要及 T02 上游。两种模式均核 T01 评分器 SHA-256 格式、P04 画像摘要、T02 周表摘要和行数。scikit-learn 原型读批次内的 `prototypes.json`，Spark 原型另给 `spark_prototypes`，其 `source_application_id` 须与聚类清单相同。[配置与示例](README.md#p08-replay)
+
+会话使用内存 DuckDB 只读扫描导出的 Parquet。画像、聚类和运行分母按 `repo_id,workflow_path` 核对，运行与分数按唯一 `run_id` 交叉核仓库和工作流。归档按 `repo_id,run_id,attempt` 定位 TAR 中的 ZIP。周图标出 `partial`、`unknown`、首次观测前及已触发区间。页面分列未评分、无区间告警、无归档和已有归档待 P06 解析。查询用的样本与全量记录均保留批次 ID 和行数。[样本](reports/p08/p08_t02_sample.json) · [全量](reports/p08/p08_t02_full.json)
 
 ## 环境定版与复现
 

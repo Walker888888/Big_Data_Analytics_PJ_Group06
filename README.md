@@ -8,6 +8,8 @@
 
 P00–P05 已验收。P01 提供共用样本；P02 完成五节点盘点、清洗、分区实验与日志覆盖审计。P03 三台 Worker 双跑 11,396 × 106 画像并独立对账，59 个 UTC 周的四表已发布 HDFS。P04 三台 Worker 将同批工作流分为 6+1 类。P05 运行评分经集群双跑与本机 Spark 4 逐键对账，生命周期检测与回测在开发机全量复现。[P04 聚类与取表](#p04-clustering) · [T01 评分](#p05-run-scores) · [T02/T03 回测](#p05-replay)
 
+P08 基础查询可在样本和全量批次中从工作流查看原型、周告警、run 评分和归档 attempt。日志脱敏行与联合评分分别待 P06、P07。[全量复跑与查询入口](#p08-replay)
+
 代码、文档入 Git；课程群或组内共享的原件与批次另存。
 
 | 材料 | 内容 |
@@ -40,7 +42,7 @@ python -m unittest discover -s tests -v
 
 - `sample/full` 均扫描原片和 TAR，返回 `batch_dir/reused`。可复用批次含 `manifest.json`、运行投影 `runs_input.parquet`、按 `tar_path/tar_member` 定位 ZIP 的 `attempt_index.parquet`。
 - 样本 747 个 run、294 条 attempt 索引。`sample_manifest.json` 列 run ID、六类锚点与 12 个完整工作流（cohort）。按周或工作流统计取完整 cohort，合成边界例见测试。[批次约定](technology_stack.md#表的粒度与分析口径)
-- 缺 PySpark 跳过 4 项。完整回归需 JDK 21、`pip install pyspark==4.0.1` 和以下配置。
+- 缺 PySpark 跳过 4 项，缺 P08 查询依赖时跳过相应测试。完整回归需 JDK 21、`python -m pip install -r requirements-p08.txt pyspark==4.0.1` 和以下配置。
 
 ```sh
 TZ=UTC SPARK_LOCAL_IP=127.0.0.1 PYTHONPATH="$PWD/ghawtrace/p02:$PWD" PYSPARK_PYTHON="$(command -v python)" \
@@ -176,7 +178,8 @@ SKLEARN_LOCAL=$(python -m ghawtrace.p04.cluster_pipeline --profile-input "$P03_L
 ```bash
 P03_SAMPLE=$(python -m ghawtrace.feature_pipeline --runs-input "$BATCH" --output-root .local/p03-sample |
   python -c 'import json,sys; print(json.load(sys.stdin)["batch_dir"])')
-python -m ghawtrace.p04.cluster_pipeline --profile-input "$P03_SAMPLE" --output-root "$P04_OUT" --mode sample
+P04_SAMPLE=$(python -m ghawtrace.p04.cluster_pipeline --profile-input "$P03_SAMPLE" --output-root "$P04_OUT" --mode sample |
+  python -c 'import json,sys; print(json.load(sys.stdin)["batch_dir"])')
 ```
 
 输出不可变批次含 `workflow_clusters.parquet`、`k_selection.json`、`prototypes.json` 和 `manifest.json`。1,186 个单次运行工作流（`run_count == 1`）单独归入 `cluster_id=-1`（`isolated_single_run`），10,210 个多运行工作流以 10 维特征聚类。[口径与特征](technology_stack.md#p04-clustering)
@@ -352,6 +355,54 @@ python -m ghawtrace.p05.parameter_evidence --p03-batch "$P03" --output "$P05_OUT
 
 T03 批次 `d6fe459c…`，12 周内报警 1,095 沉寂、339 突发、127 恢复。区间标记/对照人工阳性 35/40 对 5/31，run 高分 50/50 对随机 11/50。初始 `awaiting_review`、部分判读 `partial`，两类齐全为 `success`。逐周回放、低支持及截尾见 T03 回执，阈值敏感性见参数报告。[T02](reports/p05/p05_t02_acceptance.json) · [T03](reports/p05/p05_t03_acceptance.json) · [参数实验](reports/p05/p05_t03_parameter_evidence.json)
 
+<a name="p08-replay"></a>
+
+### P08 从教师原件复跑并打开查询
+
+在能 SSH 到 node1 的开发机，从仓库根目录运行 Bash。先以 Python 3.12 激活前述环境并安装 `python -m pip install -r requirements-p08.txt`。全量复跑读取解包目录下的 `runs/*.parquet`、`logs/*.tar`，在 node1 提交 Spark 2 作业，在 node5 HDFS 分配本轮目录，将产物取回本机。已有导出批次可从配置步骤开始。本开发机已生成 `.local/p08/sample.json` 和本轮集群全量 `.local/p08/basic/query.json`，其路径可直接传给下方查询和页面命令。
+
+```bash
+P08_SOURCE=${P01_INPUT:-"$PWD/.local/ghawtrace"}
+mkdir -p .local
+P08_RUN=$(mktemp -d "$PWD/.local/p08-run.XXXXXXXX")
+NODE=root@10.176.62.226
+python -m ghawtrace.p08.replay --source "$P08_SOURCE" --output "$P08_RUN" --node "$NODE"
+python -m ghawtrace.p08.verify_replay "$P08_RUN" --raw-runs "$P08_SOURCE/runs" \
+  --supplement "$P08_RUN/supplement" --output "$P08_RUN/checked.json"
+```
+
+每次复跑使用空输出目录。组内密码登录可复用 SSH 连接，在调用前执行 `P08_CTL=$(mktemp -d)/node1`、`ssh -MNf -S "$P08_CTL" -o ControlPersist=30m "$NODE"`，再给 `replay` 加 `--control "$P08_CTL"`。查看 `replay.json` 的阶段、版本、代码摘要和耗时，失败时读同名阶段日志。集群另做同一清洗批次 24/200 分区实验并以 Spark 2 读回 P05 的四个 UTC 时间字段。复跑脚本最后生成独立核验报告 `checked.json`。P05-T03 在新批次上重算回放与抽样，按键复用原判读者提交的裁决，人工结果仍为单人判读。
+
+同一组原件完成两次复跑后，将 `P08_RUN` 和 `P08_REPEAT` 分别指向两次输出目录，运行下列命令。它会检查两批分别使用的 Spark 应用，逐键比较画像、评分和区间，并报告两次聚类的精确一致率与调整兰德指数（ARI）。[首轮全量回执](reports/p08/p08_t01_base_acceptance.json) · [双批次比较](reports/p08/p08_t01_replay_comparison.json)
+
+```bash
+python -m ghawtrace.p08.compare_runs "$P08_RUN" "$P08_REPEAT" --raw-runs "$P08_SOURCE/runs" \
+  --output .local/p08-replay-comparison.json
+```
+
+**全量查询。** 将 `P08_RUN` 指向上一步的成功输出。以下配置从本轮 P01、P03、P04 Spark 主跑、P05-T01/T02 及对应回执取表，保存在本机。打开终端显示的本机地址，选择工作流或输入 run ID。
+
+```bash
+python -m ghawtrace.p08.configure --mode full --p01 "$P08_RUN"/p01/full-* --coverage-report "$P08_RUN/coverage.json" --p03 "$P08_RUN"/p03/p03-* \
+  --p03-report "$P08_RUN/p03-report.json" --p04 "$P08_RUN/clusters-full" --spark-prototypes "$P08_RUN/p04-reports/p04_prototypes.json" \
+  --scores "$P08_RUN/scores" --lifecycle "$P08_RUN"/lifecycle/p05-lifecycle-* --output "$P08_RUN/query.json"
+python -m ghawtrace.p08.query --config "$P08_RUN/query.json" --run-id 29189310525 --run-id 16963156550
+python -m streamlit run ghawtrace/p08/app.py --server.address 127.0.0.1 -- --config "$P08_RUN/query.json"
+```
+
+**样本查询。** 复用上文的 P01 样本 `BATCH`、P03/P04 的 `P03_SAMPLE`、`P04_SAMPLE` 和 P05 的 `T02_SAMPLE`。将 `SCORES_SAMPLE` 指向 T01 样本作业返回的批次（含 `manifest.json` 和 `run_scores/`）。若自行下载，node1 上 `hdfs dfs -get` 的地址见 P05 集群回执的 `cluster_handoff.batches.sample.hdfs_batch`，再用 `scp -r` 取回。以下默认值为本开发机已导出的样本。[T01 集群回执](reports/p05/p05_t01_cluster_acceptance.json)
+
+```bash
+SCORES_SAMPLE=${SCORES_SAMPLE:-.local/group06-p05-FIx6sUOQ/sample}
+python -m ghawtrace.p08.configure --mode sample --p01 "$BATCH" --p03 "$P03_SAMPLE" --p04 "$P04_SAMPLE" \
+  --scores "$SCORES_SAMPLE" --lifecycle "$T02_SAMPLE" --output .local/p08/sample.json
+python -m streamlit run ghawtrace/p08/app.py --server.address 127.0.0.1 -- --config .local/p08/sample.json
+```
+
+**现场示例。** 在全量批次查询 `29189310525` 可见耗时分项主导的 0.99808 分及 4 个归档 attempt。`16963156550` 已跳过、无分数、无归档，其工作流仍有 1 个区间告警。`17621116514` 的工作流仅运行 1 次，区间历史支持不足。两个首例在 747-run 样本均无候选区间。归档路径定位到 TAR 中的 ZIP。P06 脱敏日志行与指纹尚待交付。全量查询记录读取本轮课程 Spark 2 的主跑聚类，样本使用对应的本机 scikit-learn 聚类。[样本查询记录](reports/p08/p08_t02_sample.json) · [全量查询记录](reports/p08/p08_t02_full.json)
+
+P08 定向回归运行 `python -m unittest discover -s tests -p 'test_p08*.py' -v`，包括跨仓库同名路径、重复键、错误原型批次和界面导航。
+
 ### 教师脚本双分片抽查（可选）
 
 macOS/Linux 需 `pyarrow`、`pandas`、`unar`、教师脚本与 `runs.rar`。
@@ -380,7 +431,7 @@ PY
 
 ## 系统设计与开发顺序
 
-万明浩负责集群清洗与分区实验，黄志成主责画像，刘陈昱交付日志覆盖与运行评分、协作画像集群复算；季雨昊完成聚类，龙启波完成生命周期检测与回测。张锦稷负责 P06 日志指纹与定位，随后 P07 比较结构化与联合评分，P08 集成演示。UTC 创建期 2025-08-14 至 2026-09-21，最终更新评分延至 2026-10-17。[分工](plan.md) · [课程索引](technology_stack.md#课程资料与查阅路径) · [Git 规则](AGENTS.md)
+万明浩负责集群清洗与分区实验，黄志成主责画像，刘陈昱交付日志覆盖与运行评分、协作画像集群复算并集成 P08 基础查询。季雨昊供聚类原型，龙启波供生命周期与回测，张锦稷负责 P06 日志指纹与脱敏行定位。P07 将比较结构化与联合评分。UTC 创建期 2025-08-14 至 2026-09-21，最终更新评分延至 2026-10-17。[分工](plan.md) · [课程索引](technology_stack.md#课程资料与查阅路径) · [Git 规则](AGENTS.md)
 
 ## 课程交付
 
