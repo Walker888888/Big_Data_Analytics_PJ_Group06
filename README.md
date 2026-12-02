@@ -211,6 +211,53 @@ score "$OUT/repeat" --partitions 17
 
 分别用 `hdfs dfs -get` 取回三个批次。在开发机将 `verify_scores` 的样本、全量、复跑参数指向导出目录，加 `--compare-local-full 本机全量批次目录`。程序逐键比跨版本业务字段，按 Worker、评分状态和原因核对落盘行数与清单。[集群验收](reports/p05/p05_t01_cluster_acceptance.json) · [HDFS 读回](reports/p05/p05_t01_hdfs_readback.json)
 
+### P05-T02/T03 生命周期区间与回放
+
+读取 P03 批次 `workflow_week.parquet`；T03 另读同批 `workflow_asof.parquet` 和 P05-T01 `run_scores`。只 `complete` 周参与检测，`partial` 只作端点，`before_first_observation`/`unknown` 中断连续性。样本/全量换 `--p03-batch`；相同输入复用批次。T02/T03 与 `run_scores` 的 P02 批次必须一致。
+
+**样本口径。** P03 样本 manifest 只记行数和字节数，不能作为 `--expect-p03` 回执。冒烟时只把样本的 `workflow_week.parquet` 复制到独立空目录，T02 以无回执的开发模式运行（`verified=false`），得到 22 个区间；再用原样本目录和该 T02 批次跑 T03。T03 的评估覆盖要求每个 workflow 的评估周都有记录，样本 P03 的 59 个 workflow-week 为 `unknown`，会在生成复核表前报 `The evaluation period is not fully observed through its last complete week`。样本 T03 不写正式报告。
+
+```sh
+P03_SAMPLE=$(python -m ghawtrace.feature_pipeline --runs-input "$BATCH" --output-root .local/p03-sample \
+  | python -c 'import json,sys; print(json.load(sys.stdin)["batch_dir"])')
+mkdir -p .local/p03-sample-week
+cp "$P03_SAMPLE/workflow_week.parquet" .local/p03-sample-week/
+python -m ghawtrace.p05.lifecycle_pipeline --p03-batch .local/p03-sample-week \
+  --output-root .local/p05-lifecycle
+T02_SAMPLE=<上一条输出的 batch_dir>
+python -m ghawtrace.p05.backtest --p03-batch "$P03_SAMPLE" --lifecycle-batch "$T02_SAMPLE" \
+  --output-root .local/p05-backtest   # 预期非零退出：评估期覆盖不足
+```
+
+全量验收使用已验收 P03 批次和 `--expect-p03`，命令见下。
+
+```sh
+P03=<P03 批次目录或 workflow_week.parquet>
+python -m ghawtrace.p05.lifecycle_pipeline --p03-batch "$P03" --output-root .local/p05-lifecycle \
+  --expect-p03 reports/p03/p03_t02_acceptance.json
+BATCH=<上一条输出的 batch_dir>
+# 初次运行只生成复核表，报告写到本地，不能写入库路径
+python -m ghawtrace.p05.backtest --p03-batch "$P03" --lifecycle-batch "$BATCH" \
+  --output-root .local/p05-backtest --run-scores <P05-T01 批次> \
+  --expect-p02-batch app-20261125190005-0027_8644c332 \
+  --expect-p03 reports/p03/p03_t02_acceptance.json \
+  --report .local/p05-t03-bootstrap.json
+# 填好判读后，按修订样本重跑正式报告
+python -m ghawtrace.p05.backtest --p03-batch "$P03" --lifecycle-batch "$BATCH" \
+  --output-root .local/p05-backtest --run-scores <P05-T01 批次> \
+  --expect-p02-batch app-20261125190005-0027_8644c332 \
+  --expect-p03 reports/p03/p03_t02_acceptance.json \
+  --previous-interval-review reports/p05/p05_t03_interval_verdicts_v1.csv \
+  --previous-interval-key reports/p05/p05_t03_interval_review_key.json \
+  --interval-verdicts reports/p05/p05_t03_interval_verdicts.csv \
+  --run-verdicts reports/p05/p05_t03_run_verdicts.csv \
+  --report reports/p05/p05_t03_acceptance.json
+python -m ghawtrace.p05.parameter_evidence --p03-batch "$P03" \
+  --output reports/p05/p05_t03_parameter_evidence.json
+```
+
+`lifecycle_intervals.parquet` 每段区间一行。`review_intervals.csv` 和 `review_runs.csv` 用不含分组的 `sample_key` 绑定判读；`pair_id` 只保存在独立 key 文件。结论经 `--interval-verdicts`/`--run-verdicts` 传回；报告含逐周回放、敏感性、低支持度、截尾和人工复核统计。`--expect-p03` 同时核对 P03 验收报告中的周表和 as-of 摘要；正式报告仅在全部抽样判读完成后 `status=success`，初次为 `awaiting_review`，部分为 `partial`。[T02 报告](reports/p05/p05_t02_acceptance.json) · [T03 报告](reports/p05/p05_t03_acceptance.json)
+
 ### 教师脚本双分片抽查（可选）
 
 macOS/Linux 需 `pyarrow`、`pandas`、`unar`、教师脚本和 `runs.rar`。
