@@ -8,6 +8,7 @@ import duckdb
 
 from ghawtrace.feature_pipeline import sha256_file
 from ghawtrace.p05.backtest import valid_sha256
+from ghawtrace.p08 import log_evidence, model_rankings
 
 
 def read_json(path):
@@ -31,6 +32,7 @@ def parquet_files(path):
 BATCH_NAMES = ("p01", "p03", "p04", "scores", "lifecycle")
 COURSE_COVERAGE = Path(__file__).resolve().parents[2] / "reports/p02/p02_t04_coverage.json"
 WORKFLOW_KEY = "repo_id, workflow_path"
+EVIDENCE_PAGE_SIZE = 25
 RUN_COLUMNS = """r.run_id, r.repo_id, r.workflow_path, s.created_at_utc, r.event, r.status,
                  r.conclusion, s.run_attempts, s.score, s.score_status, s.reason"""
 
@@ -139,6 +141,14 @@ class Explorer:
                         "p01_artifact_sha256": projection_hashes,
                         "scorer_sha256": scores["scorer_sha256"], "lifecycle": life["batch_id"],
                         "lifecycle_upstream_verified": origin["verified"], "rows": expected}
+        p06 = (config_path.parent / config["p06"]).resolve() if "p06" in config else None
+        if p06 is not None:
+            if "attempt_index.parquet" not in projection_hashes:
+                projection_hashes["attempt_index.parquet"] = sha256_file(tables["attempts"])
+            self.sources["p06"] = log_evidence.attach(self.db, p06, self.sources)
+        if "p07" in config:
+            p07 = (config_path.parent / config["p07"]).resolve()
+            self.sources["p07"] = model_rankings.attach(self.db, p07, self.sources, paths, p06=p06)
 
     def _check_keys(self, expected):
         keys = {"runs": ["run_id"], "scores": ["run_id"], "attempts": ["repo_id", "run_id", "attempt"],
@@ -224,7 +234,7 @@ class Explorer:
                   ORDER BY s.created_at_utc DESC NULLS LAST, r.run_id DESC LIMIT ? OFFSET ?""",
                           [repo_id, path, limit, offset])
 
-    def run(self, run_id):
+    def run(self, run_id, *, attempt=None, evidence_offset=0, evidence_limit=EVIDENCE_PAGE_SIZE):
         if not 0 < run_id <= 2**63 - 1:
             return None
         rows = self._rows("""SELECT s.*, r.event, r.status, r.conclusion FROM scores s
@@ -234,32 +244,56 @@ class Explorer:
         run = rows[0]
         attempts = self._rows("""SELECT attempt, tar_path, tar_member, archive_bytes FROM attempts
                                WHERE repo_id=? AND run_id=? AND archive_bytes>0 ORDER BY attempt""", [run["repo_id"], run_id])
-        return {"run": run, "attempts": attempts, "archive_status": "indexed" if attempts else "no_archive",
-                "evidence_status": "awaiting_p06" if attempts else "no_archive"}
+        detail = {"run": run, "attempts": attempts, "archive_status": "indexed" if attempts else "no_archive",
+                  "evidence_status": "awaiting_p06" if attempts else "no_archive"}
+        if "p06" in self.sources:
+            page = self.evidence_page(detail, attempt=attempt, offset=evidence_offset, limit=evidence_limit)
+            detail["log_evidence"] = page
+            detail["evidence_status"] = page["status"]
+        if "p07" in self.sources:
+            detail["model_ranking"] = model_rankings.for_run(self.db, run_id)
+        return detail
+
+    def evidence_page(self, detail, *, attempt=None, offset=0, limit=EVIDENCE_PAGE_SIZE):
+        run = detail["run"]
+        return log_evidence.for_run(self.db, run["repo_id"], run["run_id"], detail["attempts"],
+                                    attempt=attempt, offset=offset, limit=limit)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--run-id", type=int, action="append", help="trace one or more run IDs through workflow and archive")
+    parser.add_argument("--attempt", type=int, help="show P06 evidence for one attempt of one run")
+    parser.add_argument("--evidence-offset", type=int, default=0)
+    parser.add_argument("--evidence-limit", type=int, default=EVIDENCE_PAGE_SIZE, help="maximum evidence rows per run (1–200)")
     args = parser.parse_args()
+    if args.attempt is not None and (args.attempt < 1 or len(args.run_id or []) != 1):
+        parser.error("--attempt requires a positive attempt and exactly one --run-id")
+    if args.evidence_offset < 0 or not 1 <= args.evidence_limit <= 200:
+        parser.error("evidence offset must be nonnegative and limit must be in 1–200")
     explorer = Explorer(args.config)
     try:
+        filtered = args.attempt is not None or args.evidence_offset != 0 or args.evidence_limit != EVIDENCE_PAGE_SIZE
+        if filtered and "p06" not in explorer.sources:
+            parser.error("evidence filtering requires a configured P06 export")
         result = {"task": "P08-T02", "status": "success", "duckdb_version": duckdb.__version__,
                   "sources": explorer.sources, "cases": []}
         for run_id in args.run_id or []:
-            detail = explorer.run(run_id)
+            detail = explorer.run(run_id, attempt=args.attempt, evidence_offset=args.evidence_offset,
+                                  evidence_limit=args.evidence_limit)
             if detail is None:
                 parser.exit(1, f"当前批次未收录 run {run_id}\n")
             run = detail["run"]
             workflow = explorer.workflow(run["repo_id"], run["workflow_path"])
-            result["cases"].append({"run_id": run_id, "repo_id": run["repo_id"], "workflow_path": run["workflow_path"],
-                                    "prototype": workflow["prototype"], "weeks": len(workflow["weeks"]),
-                                    "alarms": len(workflow["alarms"]), "interval_statuses": workflow["interval_statuses"],
-                                    "score": run["score"],
-                                    "score_status": run["score_status"], "reason": run["reason"],
-                                    "archive_status": detail["archive_status"], "evidence_status": detail["evidence_status"],
-                                    "attempts": detail["attempts"]})
+            case = {"run_id": run_id, "repo_id": run["repo_id"], "workflow_path": run["workflow_path"],
+                    "prototype": workflow["prototype"], "weeks": len(workflow["weeks"]),
+                    "alarms": len(workflow["alarms"]), "interval_statuses": workflow["interval_statuses"],
+                    "score": run["score"], "score_status": run["score_status"], "reason": run["reason"],
+                    "archive_status": detail["archive_status"], "evidence_status": detail["evidence_status"],
+                    "attempts": detail["attempts"]}
+            case.update({key: detail[key] for key in ("log_evidence", "model_ranking") if key in detail})
+            result["cases"].append(case)
         print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
     finally:
         explorer.close()

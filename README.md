@@ -8,7 +8,7 @@
 
 P00–P05 已验收。P01 提供共用样本；P02 完成五节点盘点、清洗、分区实验与日志覆盖审计。P03 三台 Worker 双跑 11,396 × 106 画像并独立对账，59 个 UTC 周的四表已发布 HDFS。P04 三台 Worker 将同批工作流分为 6+1 类。P05 运行评分经集群双跑与本机 Spark 4 逐键对账，生命周期检测与回测在开发机全量复现。[P04 聚类与取表](#p04-clustering) · [T01 评分](#p05-run-scores) · [T02/T03 回测](#p05-replay)
 
-本分支 `codex/p08` 已两次从教师原件复跑基础链路，样本和全量查询可从工作流追至 run 评分和归档 attempt。P07 结构化基线已在独立分支 `codex/p07` 完成。真实联合评分和脱敏行查询等待 P06 指纹与证据。[全量复跑与查询入口](#p08-replay)
+本分支 `codex/p08` 已两次从教师原件复跑基础链路。可按工作流查到 run 和归档 attempt，也可加载同批 P07 结构化排名。按 attempt 查脱敏行、比较结构化与联合排名已用模拟指纹跑通，正式课程指纹和联合结果待交付。[基础查询](#p08-replay) · [日志与排名查询](#p08-advanced)
 
 代码、文档入 Git；课程群或组内共享的原件与批次另存。
 
@@ -402,6 +402,53 @@ python -m streamlit run ghawtrace/p08/app.py --server.address 127.0.0.1 -- --con
 **现场示例。** 在全量批次查询 `29189310525` 可见耗时分项主导的 0.99808 分及 4 个归档 attempt。`16963156550` 已跳过、无分数、无归档，其工作流仍有 1 个区间告警。`17621116514` 的工作流仅运行 1 次，区间历史支持不足。两个首例在 747-run 样本均无候选区间。归档路径定位到 TAR 中的 ZIP。P06 脱敏日志行与指纹尚待交付。全量查询记录读取本轮课程 Spark 2 的主跑聚类，样本使用对应的本机 scikit-learn 聚类。[样本查询记录](reports/p08/p08_t02_sample.json) · [全量查询记录](reports/p08/p08_t02_full.json)
 
 P08 定向回归运行 `python -m unittest discover -s tests -p 'test_p08*.py' -v`，包括跨仓库同名路径、重复键、错误原型批次和界面导航。
+
+<a id="p08-advanced"></a>
+### P08 日志证据和模型排名
+
+`configure --from-config` 复用已有查询配置。单独加 `--p07` 可查结构化排名，单独加 `--p06` 可查日志，两者也可一起用。配置保存前会校验来源与产物。课程 P07 的全量模型和取模样本模型都读取固定的全量 P01/P03/P05 输入。本机匹配的基础配置是 `.local/p08/full.json`；两轮新集群复跑产生了不同的 P02 批次。
+
+```bash
+BASE=.local/p08/full.json
+P07_TREE="$PWD/.local/worktrees/p07"
+STRUCTURED="$P07_TREE/.local/p07/batches/p07-1c10316016c73b9e50eb11162eae172b5dc469dc9ff9e0c0bbd052a321d2245f"
+python -m ghawtrace.p08.configure --from-config "$BASE" --p07 "$STRUCTURED" --output .local/p08/structured-query.json
+python -m ghawtrace.p08.query --config .local/p08/structured-query.json --run-id 34007523552
+```
+
+在其他开发机，将 `BASE` 和 `STRUCTURED` 换成同批的基础配置与模型目录。上例在真实评估段 10,624 条运行中排名 948，联合排名为空。收到真实 P06/P07 成果时，把下例的 `P06`、`PAIRED` 指向已发布且同源的两个目录。可用 run ID 进入页面，选「证据 attempt」查看成员文件、原始行号、标签和脱敏摘录。命令行可用 `--attempt` 选一次归档，`--evidence-offset` 从 0 起分页。
+
+```bash
+python -m ghawtrace.p08.configure --from-config "$BASE" --p06 "$P06" --p07 "$PAIRED" --output .local/p08/paired-query.json
+python -m ghawtrace.p08.query --config .local/p08/paired-query.json --run-id 34007523552 --attempt 3 --evidence-limit 25
+python -m streamlit run ghawtrace/p08/app.py --server.address 127.0.0.1 -- --config .local/p08/paired-query.json
+```
+
+**复现模拟联调。** 本机已生成 `.local/p08/advanced-checks/verified/{paired,structured}.json`。要从头生成，先按上文设置 `BASE`、`P07_TREE`、`STRUCTURED`，激活 P08 环境，在 P08 工作树执行下列 Bash 命令。测试只使用归档索引及模拟文本，页面标记「模拟指纹联调」。示例 run 的模拟评估段只有 13 条运行，双模型的排名分别为 1 和 2。[七种日志状态与排名回执](reports/p08/p08_t02_advanced_checks.json)
+
+```bash
+OUT=$(mktemp -d "$PWD/.local/p08-demo.XXXXXXXX")
+PY=$(python -c 'import sys; print(sys.executable)')
+base_path() { "$PY" -c 'import json,sys; from pathlib import Path; f=Path(sys.argv[1]); print((f.parent/json.loads(f.read_text())[sys.argv[2]]).resolve())' "$BASE" "$1"; }
+P01=$(base_path p01)
+P03=$(base_path p03)
+SCORES=$(base_path scores)
+"$PY" -m ghawtrace.p08.fixture_demo --config "$BASE" --baseline "$STRUCTURED" --output "$OUT/fixture"
+(cd "$P07_TREE" && "$PY" -m ghawtrace.p07.pipeline --mode full --p01 "$P01" --p03 "$P03" --p05 "$SCORES" \
+  --fingerprints "$OUT/fixture" --output-root "$OUT/models") > "$OUT/model.json"
+PAIRED=$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["batch_dir"])' "$OUT/model.json")
+"$PY" -m ghawtrace.p08.configure --from-config "$BASE" --p06 "$OUT/fixture" --p07 "$PAIRED" --output "$OUT/paired.json"
+"$PY" -m ghawtrace.p08.configure --from-config "$BASE" --p07 "$STRUCTURED" --output "$OUT/structured.json"
+"$PY" -m tests.test_p08_advanced_demo --paired "$OUT/paired.json" --structured "$OUT/structured.json" \
+  --other .local/p08/basic/query.json --output "$OUT/checked.json"
+```
+
+**P08-T03 交叉复核。** 黄志成在自己的环境运行以下命令，配置指向同一轮基础复跑的全量输出，逐例核[三例复核单](history.md#p08-personal)。记录输入批次、日期、预期及实测差异，另从 T01 独立复算中交一例，写明 SQL 或命令、统计分母、结果和局限。刘陈昱收到后按原命令复现并分别记名。
+
+```bash
+python -m ghawtrace.p08.query --config "$P08_RUN/query.json" \
+  --run-id 29189310525 --run-id 16963156550 --run-id 17621116514
+```
 
 ### 教师脚本双分片抽查（可选）
 

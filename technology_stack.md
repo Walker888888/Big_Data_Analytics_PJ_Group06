@@ -16,7 +16,7 @@ P00–P05 已验收。Python 3 管线锁定 PyArrow 25.0.1、NumPy 1.26.3、scik
 | P05-T02/T03 生命周期 | PyArrow 读表，Python 逐工作流扫描，NumPy 合成序列测延迟/误报，真实面板逐周回放。[接口与结果](#p05-lifecycle) |
 | P06 日志指纹（计划） | 按仓库 TAR 分工，Python `tarfile/zipfile/io/re` 逐 ZIP、成员读取，避免 driver 整包解压或收集全文。Parquet 记命中、有效行数、定位及解析状态，由 attempt 汇总到 run。 |
 | P07 联合评分 | 固定分支 `codex/p07` 的 `0753f0d` 已在 29,833 个 run 上复跑结构化 Isolation Forest，取负 `score_samples`，按评分时点切分并记录各段排名。正式双模型共用 P06 解析可用的行集与切分，比较 Top-K，按指纹组移除特征重训并回查脱敏行。等待 P06-T03。[接口](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.IsolationForest.html) |
-| P08 基础复跑与查询 | SSH/SCP 编排开发机和课程 Spark 2/HDFS，DuckDB 2.0.1 独立复核 Parquet 并按键查询。Streamlit 1.68.0、Plotly.py 7.2.0 展示原型分布、每周运行与区间告警、单 run 评分原因及归档 attempt。P06 脱敏证据和 P07 联合评分待接入。[复跑与查询](README.md#p08-replay) |
+| P08 复跑与查询 | SSH/SCP 编排开发机和课程 Spark 2/HDFS，DuckDB 2.0.1 核对并查询 Parquet。Streamlit 1.68.0、Plotly.py 7.2.0 展示画像、周告警、run 和 attempt。可选 P06/P07 输入支持脱敏证据与模型排名，已验真实结构化基线和模拟配对批次。[基础复跑](README.md#p08-replay) · [证据与排名](README.md#p08-advanced) |
 | P09 演示与协作（计划） | Git 管理源码、文档，按贡献编制报告和演示。[权限](AGENTS.md) |
 
 ## 课程资料与查阅路径
@@ -99,6 +99,10 @@ T03 另核同批 `workflow_asof`、T01 同源 P02 的 `run_scores` 和 64 个十
 查询配置记 `mode,p01,p03,p04,scores,lifecycle`，路径相对配置文件。样本校验 P01 清单的 run ID 与 P03、T01 引用的清单摘要，P03 直接读取 P01 投影时再核该文件摘要。全量以 `coverage_report` 校验 P01 运行表与归档索引的 SHA-256，旧配置默认使用课程固定覆盖回执。再以 `p03_report` 核 P02 批次、清洗分片清单摘要、画像和周表摘要及 T02 上游。两种模式均核 T01 评分器 SHA-256 格式、P04 画像摘要、T02 周表摘要和行数。scikit-learn 原型读批次内的 `prototypes.json`，Spark 原型另给 `spark_prototypes`，其 `source_application_id` 须与聚类清单相同。[配置与示例](README.md#p08-replay)
 
 会话使用内存 DuckDB 只读扫描导出的 Parquet。画像、聚类和运行分母按 `repo_id,workflow_path` 核对，运行与分数按唯一 `run_id` 交叉核仓库和工作流。归档按 `repo_id,run_id,attempt` 定位 TAR 中的 ZIP。周图标出 `partial`、`unknown`、首次观测前及已触发区间。页面分列未评分、无区间告警、无归档和已有归档待 P06 解析。查询用的样本与全量记录均保留批次 ID 和行数。[样本](reports/p08/p08_t02_sample.json) · [全量](reports/p08/p08_t02_full.json)
+
+查询配置可另给 `p06` 和 `p07`。P06 以成功清单、同批 P01/P02 及归档索引摘要约束 `run_fingerprint.parquet`、`log_evidence.parquet`，按仓库、run、非空 attempt 核成员与从 1 起的行号。摘录只读可选列 `redacted_excerpt`，最多显示 500 字符；只有定位字段时仍可查询文件和行号。解析数、有效行数、命中及观测时间均按 run 展示，按 attempt 筛选只改变证据列表。评分后才可见的指纹单独标示。[证据读取](ghawtrace/p08/log_evidence.py)
+
+P07 的 `structured_only` 与 `paired` 批次均读取全量上游；P07 自身的取模样本与 P08 的 747-run 样本分母不同。程序核 P01 投影、P02 批次、P03 截点、P05 分片及 P07 产物，再按切分重核排名顺序。联合批次与 P06 同时配置时，还核指纹清单与表摘要。名次升降等于同一批次、同一时间段内的结构化名次减联合名次。模拟输入标记 `source_kind=fixture`。排名页用于演示；P07 正式判读者使用独立盲包。[模型读取](ghawtrace/p08/model_rankings.py) · [联调验收](reports/p08/p08_t02_advanced_checks.json)
 
 ## 环境定版与复现
 

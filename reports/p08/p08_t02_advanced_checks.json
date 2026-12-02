@@ -1,0 +1,149 @@
+{
+  "base": {
+    "cluster_engine": "scikit-learn",
+    "p01": "full-7ad7075ddaffa6b22dbc62527fef47fd39aec7373769c1ea70be6c2ce1b76ceb",
+    "p02": "app-20261125190005-0027_8644c332",
+    "p03": "p03-76f186f28bf8fb2208a4b1af2faab4df8011073df778eab7bd3f995dee9063b2",
+    "rows": {
+      "attempts": 30427,
+      "clusters": 11396,
+      "intervals": 11044,
+      "profiles": 11396,
+      "runs": 4112526,
+      "scores": 4112526,
+      "weeks": 672364
+    },
+    "scores": "app-20261127011053-0038"
+  },
+  "cases": {
+    "hit": {
+      "evidence_status": "evidence_available",
+      "ranking_status": "paired",
+      "run_id": 34007523552
+    },
+    "hit_without_evidence": {
+      "evidence_status": "hit_without_evidence",
+      "ranking_status": "paired",
+      "run_id": 32305485904
+    },
+    "missing_fingerprint": {
+      "evidence_status": "missing_fingerprint",
+      "ranking_status": "excluded",
+      "run_id": 28202445687
+    },
+    "no_archive": {
+      "evidence_status": "no_archive",
+      "ranking_status": "outside_cohort",
+      "run_id": 16963156550
+    },
+    "no_eligible_lines": {
+      "evidence_status": "no_eligible_lines",
+      "ranking_status": "excluded",
+      "run_id": 32294748801
+    },
+    "no_match": {
+      "evidence_status": "no_match",
+      "ranking_status": "paired",
+      "run_id": 32272550258
+    },
+    "unparsed": {
+      "evidence_status": "unparsed",
+      "ranking_status": "excluded",
+      "run_id": 32278309849
+    }
+  },
+  "fixture": {
+    "example_rank": {
+      "exclusion": null,
+      "joint_rank": 2,
+      "joint_score": 0.5758163888430128,
+      "rank_change": -1,
+      "split": "evaluation",
+      "status": "paired",
+      "structured_rank": 1,
+      "structured_score": 0.6144928995790725
+    },
+    "model": {
+      "batch_id": "p07-2e1422100cbd3f8c4f5f3ec18d5a070f74e783d0eee9e62a0f8d00492ea89b63",
+      "experiment": "paired",
+      "manifest_sha256": "84ccab01007602e2a3ecc91f94b165bd0fa59ca9bab249b455722e2b46e850cd",
+      "mode": "full",
+      "model_rows_by_split": {
+        "evaluation": 13,
+        "train": 13,
+        "validation": 13
+      },
+      "p06_batch": "fixture-p08-log-lines-v1-17041487f95d7fca",
+      "source_kind": "fixture"
+    },
+    "outputs": {
+      "log_evidence.parquet": {
+        "bytes": 3002,
+        "rows": 111,
+        "sha256": "43b3cc96d5204eb1a0dd3979221cafb90e444260e31ca0c7175219883789f844"
+      },
+      "run_fingerprint.parquet": {
+        "bytes": 3236,
+        "rows": 45,
+        "sha256": "528b369eba03565219ecc46a92715bce2cef17d389ed27c1fb04b7950fd3e688"
+      }
+    },
+    "source": {
+      "batch_id": "fixture-p08-log-lines-v1-17041487f95d7fca",
+      "feature_groups": {
+        "demo_signal": [
+          "fp_demo_rate"
+        ]
+      },
+      "log_evidence_sha256": "43b3cc96d5204eb1a0dd3979221cafb90e444260e31ca0c7175219883789f844",
+      "manifest_sha256": "832d3d1a16fa76679fadaf58d98be1e7dccfdeee4429f8406ad572433e50a990",
+      "run_fingerprint_sha256": "528b369eba03565219ecc46a92715bce2cef17d389ed27c1fb04b7950fd3e688",
+      "source_kind": "fixture"
+    }
+  },
+  "formal_p06_p07_acceptance": false,
+  "independent_human_review": false,
+  "public_cli_filtered_line": {
+    "attempt": 3,
+    "excerpt_truncated": false,
+    "labels": [
+      "demo_signal"
+    ],
+    "line_no": 2,
+    "member": "fixture/job.txt",
+    "redacted_excerpt": "[simulated] masked example line 2"
+  },
+  "scope": "Course structured baseline; synthetic P06 signals, redacted lines and paired development model.",
+  "status": "success",
+  "structured": {
+    "ranking": {
+      "exclusion": null,
+      "joint_rank": null,
+      "joint_score": null,
+      "rank_change": null,
+      "split": "evaluation",
+      "status": "structured_only",
+      "structured_rank": 948,
+      "structured_score": 0.5681947625577188
+    },
+    "run_id": 34007523552,
+    "source": {
+      "batch_id": "p07-1c10316016c73b9e50eb11162eae172b5dc469dc9ff9e0c0bbd052a321d2245f",
+      "experiment": "structured_only",
+      "manifest_sha256": "2cc44d49527c4c1ed15f1230b799c3e83eebd283cd6458f7c97cfc53a7c0bbb3",
+      "mode": "full",
+      "model_rows_by_split": {
+        "evaluation": 10624,
+        "train": 7419,
+        "validation": 11790
+      },
+      "p06_batch": null,
+      "source_kind": "course"
+    }
+  },
+  "task": "P08-T02",
+  "ui_checked_rank_values": true,
+  "ui_no_evidence_attempt": 1,
+  "ui_selected_attempt": 3,
+  "wrong_base_rejected_before_publish": true
+}

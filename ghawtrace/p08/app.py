@@ -8,7 +8,7 @@ import duckdb
 import plotly.graph_objects as go
 import streamlit as st
 
-from ghawtrace.p08.query import Explorer
+from ghawtrace.p08.query import EVIDENCE_PAGE_SIZE, Explorer
 
 
 ALARM_NAMES = {"dormancy": "沉寂", "burst": "突发", "recovery": "恢复"}
@@ -22,6 +22,19 @@ SCORE_REASONS = {
     "missing_metrics": "缺少耗时和尝试次数", "not_completed": "运行尚未完成", "skipped": "运行已跳过",
     "invalid_update_time": "更新时间无效", "missing_conclusion": "运行结论缺失",
 }
+EVIDENCE_STATES = {
+    "missing_fingerprint": "归档已收录，P06 批次未提供该 run 的解析记录。",
+    "unparsed": "归档已收录，本批成功解析的 attempt 为 0。",
+    "no_eligible_lines": "已有解析记录，可用于统计指纹的有效行数为 0。",
+    "no_match": "全部归档均已解析，有效行中没有指纹命中。",
+    "partial_no_match": "部分归档已解析，已统计的有效行中没有指纹命中。其余归档结果未知。",
+    "hit_without_evidence": "run 级指纹有命中，本批未提供对应的证据行。",
+    "evidence_available": "run 级指纹有命中，可查询本批收录的证据行。",
+    "context_only": "本批提供了上下文行，run 级指纹均为零。",
+    "evidence_without_fingerprint": "有可定位的上下文行，P06 未提供该 run 的指纹记录。",
+    "context_without_usable_fingerprint": "有可定位的上下文行，该 run 缺少可用的指纹统计。",
+}
+SPLIT_NAMES = {"train": "训练段", "validation": "验证段", "evaluation": "评估段"}
 
 
 def format_value(value):
@@ -101,7 +114,70 @@ def show_workflow(explorer, repo, path):
     return profile["run_count"]
 
 
-def show_run(detail):
+def show_ranking(ranking, source):
+    st.subheader("P07 模型排名")
+    if ranking["status"] == "outside_cohort":
+        st.info("此 run 未进入该模型批次的候选清单。")
+        return
+    if ranking["status"] == "excluded":
+        st.info("此 run 已登记为候选，但未参加该批次的模型评分。")
+        st.text(f"排除原因：{ranking['exclusion']}")
+        return
+    split = ranking["split"]
+    count = source["model_rows_by_split"][split]
+    st.caption(f"{SPLIT_NAMES[split]} · 共 {count:,} 条参与排名的运行，名次 1 表示本段内模型评分最高。")
+    a, b, c = st.columns(3)
+    a.metric("结构化排名", format_value(ranking["structured_rank"]))
+    b.metric("联合排名", format_value(ranking["joint_rank"]))
+    change = ranking["rank_change"]
+    movement = "—"
+    if change is not None:
+        movement = "持平" if change == 0 else f"{'升' if change > 0 else '降'} {abs(change)} 位"
+    c.metric("排名变化", movement)
+    if ranking["status"] == "structured_only":
+        st.caption(f"结构化模型分数 {format_value(ranking['structured_score'])}。联合排名待同批 P06 指纹。")
+    else:
+        st.caption(f"结构化模型分数 {format_value(ranking['structured_score'])}，"
+                   f"联合模型分数 {format_value(ranking['joint_score'])}。")
+
+
+def show_evidence(explorer, detail):
+    page = detail["log_evidence"]
+    st.text(EVIDENCE_STATES[page["status"]])
+    if page["parsed_attempts"] is not None:
+        st.caption(f"此 run 已解析 {page['parsed_attempts']} / {page['archive_count']} 个归档 attempt，"
+                   f"有效行 {page['eligible_lines']:,}。")
+    if page["positive_signals"]:
+        st.text("run 命中的指纹：" + "、".join(page["positive_signals"]))
+    if page.get("visibility_at_score") == "after_score":
+        st.caption("这份指纹在评分后才可见，仅用于事后回看。")
+    if not page["evidence_count"]:
+        return
+    run_id = detail["run"]["run_id"]
+    selection = st.selectbox("证据 attempt", [None, *[a["attempt"] for a in detail["attempts"]]],
+                             format_func=lambda a: "全部 attempt" if a is None else f"attempt {a}",
+                             key=f"evidence-attempt:{run_id}")
+    if selection is not None:
+        page = explorer.evidence_page(detail, attempt=selection)
+    count = page["matching_count"]
+    if not count:
+        st.info("当前 attempt 没有收录证据行。")
+        return
+    if count > EVIDENCE_PAGE_SIZE:
+        last = (count + EVIDENCE_PAGE_SIZE - 1) // EVIDENCE_PAGE_SIZE
+        number = st.number_input("证据页码", min_value=1, max_value=last, step=1,
+                                 key=f"evidence-page:{run_id}:{selection}")
+        if number > 1:
+            page = explorer.evidence_page(detail, attempt=selection, offset=(number - 1) * EVIDENCE_PAGE_SIZE)
+    st.caption(f"已收录 {count:,} 条证据行。成员文件与从 1 开始的行号定位到上表对应的 attempt ZIP。")
+    st.dataframe([{"attempt": row["attempt"], "成员文件": row["member"], "原始行号": row["line_no"],
+                   "标签": "、".join(row["labels"]), "脱敏摘录": row["redacted_excerpt"]}
+                  for row in page["lines"]], hide_index=True, width="stretch")
+    if any(row.get("excerpt_truncated") for row in page["lines"]):
+        st.caption("较长摘录仅显示前 500 个字符。")
+
+
+def show_run(explorer, detail):
     r = detail["run"]
     st.header(f"运行 {r['run_id']}")
     st.text(f"{r['event']}  ·  {r['status']}  ·  {r['conclusion'] or '结论缺失'}")
@@ -116,12 +192,17 @@ def show_run(detail):
         cols = ("created_at_utc", "score_at_utc", "history_start_utc", "history_end_utc", "n_elapsed",
                 "median_seconds", "mad_seconds", "elapsed_seconds", "n_attempts", "tail_count", "run_attempts")
         st.dataframe(utc_rows([{k: r[k] for k in cols}]), hide_index=True, width="stretch")
+    if "model_ranking" in detail:
+        show_ranking(detail["model_ranking"], explorer.sources["p07"])
     st.subheader("归档 attempt 与证据")
     if detail["attempts"]:
         st.dataframe([{"attempt": a["attempt"], "仓库 TAR": a["tar_path"], "ZIP 成员": a["tar_member"],
                        "ZIP 字节数": a["archive_bytes"]} for a in detail["attempts"]],
                      hide_index=True, width="stretch")
-        st.info("P01 已定位归档。P06 脱敏证据行尚待交付，当前无法判断指纹是否命中。")
+        if "log_evidence" in detail:
+            show_evidence(explorer, detail)
+        else:
+            st.info("P01 已定位归档。当前未配置 P06 脱敏证据，无法判断指纹是否命中。")
     else:
         st.info("此 run 在本批 P01 索引中没有非空日志归档，可查看结构化评分；日志指纹缺失。")
 
@@ -148,6 +229,8 @@ def main():
         st.error(f"无法打开输入批次：{exc}")
         return
     totals = explorer.sources["rows"]
+    if any(explorer.sources.get(stage, {}).get("source_kind") == "fixture" for stage in ("p06", "p07")):
+        st.warning("模拟指纹联调：本页的模拟证据或联合排名仅用于验证查询功能。")
     st.caption(f"{MODE_NAMES[explorer.mode]} · {totals['profiles']:,} 个工作流 · {totals['runs']:,} 次运行 · "
                f"{explorer.sources['cluster_engine']} 聚类 · UTC")
     with st.sidebar:
@@ -179,7 +262,7 @@ def main():
             st.info("本批次未收录此 run。")
             return
         show_workflow(explorer, detail["run"]["repo_id"], detail["run"]["workflow_path"])
-        show_run(detail)
+        show_run(explorer, detail)
     elif choice:
         repo, path = choice["repo_id"], choice["workflow_path"]
         count = show_workflow(explorer, repo, path)
@@ -190,7 +273,7 @@ def main():
         st.dataframe(utc_rows(runs), hide_index=True, width="stretch")
         pick = st.selectbox("查看本页 run", [r["run_id"] for r in runs], key=f"run:{repo}:{path}:{page}")
         if pick is not None:
-            show_run(explorer.run(pick))
+            show_run(explorer, explorer.run(pick))
     else:
         st.info("没有匹配的工作流，请调整搜索条件。")
 

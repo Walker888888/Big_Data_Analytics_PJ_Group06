@@ -1,10 +1,13 @@
 """Two identically named workflows belong to distinct repositories."""
 import datetime as dt
 import json
+from contextlib import redirect_stdout
 from importlib.util import find_spec
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -104,6 +107,25 @@ class QueryEvidence(unittest.TestCase):
         self.assertEqual(ex.run(101)["archive_status"], "no_archive")
         self.assertIsNone(ex.run(101)["run"]["score"])
         self.assertIsNone(ex.run(999))
+
+    def test_existing_config_is_rebased_and_failed_update_preserves_output(self):
+        from ghawtrace.p08.configure import main
+        target = self.root / "handoff" / "query.json"
+        argv = ["configure", "--from-config", str(self.config), "--output", str(target)]
+        with patch("sys.argv", argv), redirect_stdout(StringIO()):
+            main()
+        saved = target.read_bytes()
+        self.assertEqual(json.loads(saved)["p01"], "../p01")
+        explorer = Explorer(target)
+        self.addCleanup(explorer.close)
+        self.assertEqual(explorer.run(100)["evidence_status"], "awaiting_p06")
+        bad = self.root / "p06"
+        bad.mkdir()
+        write_json(bad / "manifest.json", {"status": "failed"})
+        with patch("sys.argv", argv + ["--p06", str(bad)]), self.assertRaises(ValueError):
+            main()
+        self.assertEqual(target.read_bytes(), saved)
+        self.assertEqual(list(target.parent.iterdir()), [target])
 
     def test_mixed_batch_or_wrong_repo_is_rejected(self):
         p = self.root / "p04/manifest.json"
