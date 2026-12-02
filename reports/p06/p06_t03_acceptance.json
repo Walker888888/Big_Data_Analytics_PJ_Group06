@@ -1,0 +1,64 @@
+{
+  "attempt_index_sha256": "6aa3818e854828d19f013e86be9e01216849ba53e12bd23246395ed0e1035c4e",
+  "batch_id": "p06-4beb7c7360253071fccfff524abfdf987e151347d3156b13748f492b5ccb4260",
+  "code_sha256": {
+    "fingerprint.py": "0cb975fae29ceb3ae1ca2689ad50ca1f3a7d1e8cc9a81d48e6b4b010782d1650",
+    "full_pipeline.py": "db090aeaa4a37ba812093d479a294b97478cfaab2261400b667c4e7395932837",
+    "parse_logs.py": "6ab77caa3d9a5fe4b26e62ce449397c38967fee3d12ecd6fda863eb7cf3581b3"
+  },
+  "coverage": {
+    "archive_attempts": 30427,
+    "archive_rate": 0.007390348413602735,
+    "archive_runs": 30393,
+    "available_after_run_update": 0,
+    "available_without_run_update": 0,
+    "hit_rate_of_all_runs": 0.0016211447660148533,
+    "hit_runs": 6667,
+    "no_archive_runs": 4082133,
+    "parsed_runs": 15943,
+    "parsed_zero_line_runs": 0,
+    "partial_parse_runs": 3,
+    "total_runs": 4112526,
+    "unparsed_runs": 14450,
+    "usable_rate_of_all_runs": 0.0038766928160454185,
+    "usable_rate_of_archived_runs": 0.5245615766788405,
+    "usable_runs": 15943
+  },
+  "error_counts": {},
+  "extra_evidence_keys": 0,
+  "outputs": {
+    "attempt_fingerprint.parquet": {
+      "bytes": 989190,
+      "rows": 30427,
+      "sha256": "8bbd5426e36d5f7023cb74c60282d95269ea354f5c674fca66edd12ff8637041"
+    },
+    "log_evidence.parquet": {
+      "bytes": 129550,
+      "rows": 49476,
+      "sha256": "b2419986d9eb35c892dd1b3ebc698b5f0a7545a5970be972ad69a338193bc097"
+    },
+    "run_fingerprint.parquet": {
+      "bytes": 505002,
+      "rows": 30393,
+      "sha256": "cc6c2ca5a46bdfe34a86288c01f9ec29e8b4c63fd0a6f0015e0a267eec6bae02"
+    }
+  },
+  "p01_batch": "full-7ad7075ddaffa6b22dbc62527fef47fd39aec7373769c1ea70be6c2ce1b76ceb",
+  "p02_batch": "app-20261125190005-0027_8644c332",
+  "p07_reader_exclusions_using_p01_update_clock": {
+    "p06_unparsed": 14450,
+    "visible_at_p01_update": 15943
+  },
+  "p07_reader_verified": true,
+  "parse_status_counts": {
+    "no_target_member": 14455,
+    "parsed": 15972
+  },
+  "signal_counts": {
+    "incomplete_report": 127,
+    "internal_retry": 48823,
+    "provider_error": 506,
+    "tool_denial": 20
+  },
+  "status": "success"
+}

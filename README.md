@@ -8,9 +8,9 @@
 
 P00–P05 已验收。P01 交付共用样本，P02 完成五节点盘点、清洗、分区实验及日志覆盖审计。P03 三台 Worker 双跑 11,396 × 106 画像，独立对账后发布覆盖 59 个 UTC 周的 HDFS 四表。P04 三台 Worker 聚类为 6+1 类。P05 评分集群双跑并与本机 Spark 4 逐键对账，生命周期检测和回测在开发机全量复现。[P04 聚类与取表](#p04-clustering) · [T01 评分](#p05-run-scores) · [T02/T03 回测](#p05-replay)
 
-P07 已复跑课程结构化基线，正式联合评分及盲审待 P06 指纹和脱敏证据。[P07 复跑与盲审](#p07-review)
+P06 已从课程原件生成并验收全量指纹和脱敏证据。P07 已复跑课程结构化基线，正式联合评分和盲审待用同批指纹复跑。[P06 全量指纹](#p06-full) · [P07 复跑与盲审](#p07-review)
 
-P08 已从教师原件两次复跑基础链路，可从工作流查至 run 和归档 attempt，读取同批 P07 课程结构化排名。模拟指纹已跑通按 attempt 查脱敏行及比较双模型排名；正式指纹、联合结果待交付。[基础查询](#p08-replay) · [日志与排名](#p08-advanced)
+P08 已从教师原件两次复跑基础链路，可从工作流查至 run 和归档 attempt，读取同批 P07 课程结构化排名。模拟指纹已跑通按 attempt 查脱敏行及比较双模型排名。正式指纹需用同批基础配置接入，联合结果待复跑。[基础查询](#p08-replay) · [日志与排名](#p08-advanced)
 
 Git 保存代码、文档，课程群或组内另存原件、批次。
 
@@ -386,6 +386,22 @@ python -m unittest discover -s tests -p test_p06.py -v
 ```
 
 `attempt_fingerprint.parquet` 每个 attempt 一行，`log_evidence.parquet` 每个命中行一行，`manifest.json` 记录输入索引、规则版本和产物摘要。课程样本 294 条 attempt 中，115 条可解析，64 条命中至少一个信号，证据共 694 行。T03 再按 run 归并并生成 P07 正式交接批次。[口径与限制](technology_stack.md#p06-fingerprint-contract)
+
+<a id="p06-full"></a>
+### P06-T03 课程全量日志指纹
+
+使用与 P02-T04 覆盖报告及 P07 结构化基线一致的 P01 全量批次。`$P01_INPUT` 是解包目录，`$P01_FULL` 是以 `--mode full` 生成的 P01 批次目录。
+
+```sh
+python -m ghawtrace.p06.full_pipeline \
+  --batch "$P01_FULL" \
+  --input-root "$P01_INPUT" \
+  --output-root .local/p06/full \
+  --workers 4
+python -m unittest discover -s tests -p 'test_p06*.py' -v
+```
+
+命令返回 P06 成功批次目录 `batch_dir`，供 P07 的 `--fingerprints` 使用。批次含逐 attempt 状态与指纹、逐 run 指纹、带原始行号的脱敏证据及 `manifest.json`。原包、日志全文与批次数据保存在实验目录或组内存储。[全量验收](reports/p06/p06_t03_acceptance.json) · [汇总与可见时间](technology_stack.md#p06-full-contract)
 
 <a id="p07-review"></a>
 ### P07 归档候选、评分与盲审

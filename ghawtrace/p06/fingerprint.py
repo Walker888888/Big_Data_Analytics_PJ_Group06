@@ -37,7 +37,7 @@ EVIDENCE_SCHEMA = pa.schema([
     pa.field("redacted_excerpt", pa.string(), nullable=False),
 ])
 
-ACTIONS_TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z\s+")
+ACTIONS_TIMESTAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)Z\s+")
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 FENCE = re.compile(r"^(?:\x60{3,}|~{3,})(?:[A-Za-z0-9_+-]+)?\s*$")
 ENGINE = r"\[(?:claude|copilot|codex)-[a-z0-9-]+\]\s+(?:\d{4}-\d\d-\d\dT[\d:.]+Z?\s+)?"
@@ -101,11 +101,17 @@ def collect_fingerprint(lines):
     evidence = []
     fenced = False
     current_member = None
+    latest_stamp = ""
     for line in lines:
         eligible_lines += 1
         if line.member != current_member:
             current_member, fenced = line.member, False
-        text = ACTIONS_TIMESTAMP.sub("", ANSI.sub("", line.text)).lstrip()
+        text = ANSI.sub("", line.text) if "\x1b[" in line.text else line.text
+        stamp = ACTIONS_TIMESTAMP.match(text)
+        if stamp:
+            latest_stamp = max(latest_stamp, stamp[1])
+            text = text[stamp.end():]
+        text = text.lstrip()
         if FENCE.fullmatch(text):
             fenced = not fenced
             continue
@@ -135,7 +141,7 @@ def collect_fingerprint(lines):
         fields[f"fp_{group}_per_100_lines"] = (
             100.0 * counts[group] / eligible_lines if eligible_lines else None
         )
-    return eligible_lines, {**fields, "_evidence": evidence}
+    return eligible_lines, {**fields, "_evidence": evidence, "_latest_log_utc": latest_stamp + "Z" if latest_stamp else None}
 
 
 def export_sample(index, input_root, output):
@@ -154,6 +160,7 @@ def export_sample(index, input_root, output):
     for fingerprint in parse_index(rows, input_root, collect=collect_fingerprint):
         key = {field: fingerprint[field] for field in ("repo_id", "run_id", "attempt")}
         evidence.extend({**key, **line} for line in fingerprint.pop("_evidence", []))
+        fingerprint.pop("_latest_log_utc", None)
         fingerprints.append(fingerprint)
     fingerprints.sort(key=lambda row: (row["run_id"], row["attempt"]))
     evidence.sort(key=lambda row: (row["run_id"], row["attempt"], row["member"], row["line_no"]))
