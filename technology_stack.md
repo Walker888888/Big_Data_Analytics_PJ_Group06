@@ -31,7 +31,7 @@ P00–P05 已验收。Python 3 锁 PyArrow 25.0.1、NumPy 1.26.3、scikit-learn 
 | P04 画像聚类 | `week3.2.Kmeans.pptx` 3–8，`week4.1.机器学习.pptx` 51–57，`week4.2.聚类.pptx` 4–10 | 分配到最近中心后重算质心。量纲、初始中心、离群点和非凸簇影响解释。对 10 维特征作 log1p/标准化，用多起点（5 次）、K=4–8 × 三种子及代表/边界样本核验 K=6。[实现](ghawtrace/p04/spark_cluster.py) · [K 选型](reports/p04/p04_k_selection.json) · [MLlib](https://spark.apache.org/docs/latest/ml-clustering.html) |
 | P05-T01 历史窗口 | `week5.1_stream.pptx` 16、18–21 | Spark 批作业按工作流及最终更新时间使用 64-run 计数窗口，同刻完成共用此前窗口。[中位数与 MAD](ghawtrace/p05/score_runs.py) |
 | P06/P07 文本备选 | `week3.1.tfidf.pptx` 2–7 | 区分单篇词频、全语料文档频率。若规则遗漏重复模式，试以日志模板作词、run 作文档，仅在训练集拟合 TF-IDF，保留规则证据定位。[MLlib](https://spark.apache.org/docs/latest/ml-features.html#tf-idf) |
-| P05-T01/P08 查询 | `week7.1.交互式查询.pptx` 2–6、9–10，`week7.2.Dremel.pptx` 23、25、27 | P05 投影 Worker、状态、原因，逐批求和对账 Spark 清单。P08 按仓库与工作流查周序列，按 run 查评分，按仓库与 run 定位归档 attempt，模拟证据可继续定位脱敏行，正式日志待 P06。[P05 验收](ghawtrace/p05/verify_scores.py) · [P08 查询](ghawtrace/p08/query.py) |
+| P05-T01/P08 查询 | `week7.1.交互式查询.pptx` 2–6、9–10，`week7.2.Dremel.pptx` 23、25、27 | P05 投影 Worker、状态、原因，逐批求和对账 Spark 清单。P08 按仓库与工作流查周序列，按 run 查评分，按仓库与 run 定位归档 attempt，基础配置定位至归档 attempt，加载同批 P06 后可继续定位脱敏行。[P05 验收](ghawtrace/p05/verify_scores.py) · [P08 查询](ghawtrace/p08/query.py) |
 
 ## 表的粒度与分析口径
 
@@ -90,28 +90,28 @@ T02 核 P03 周表 SHA-256、字节数，检测 `run_count`。仅完整周可开
 
 T03 另核同批 `workflow_asof`、T01 同源 P02 的 `run_scores` 和 64 个十六进制字符的评分器 SHA-256。UTC 周左闭右开，2025-08-11、2026-03-30、06-29、09-21 划分基线/调参/评估（33/13/12 周），评估前冻结阈值。样本评估窗有 59 个 `unknown` workflow-week，覆盖不足。全量 `d6fe459c…` 逐周回放，9 项检查通过，沉寂/突发/恢复报警 1,095/339/127。盲判按 `sample_key` 回填，`pair_id` 仅见隐藏键。标记区间/等长对照判为变化 35/40、5/31，9 个槽无对照。高分/随机 run 判为异常 50/50、11/50。人工判读、敏感性、低支持与截尾见[回测](reports/p05/p05_t03_acceptance.json)及[参数比较](reports/p05/p05_t03_parameter_evidence.json)。
 
-<a id="p07-model"></a>
 <a id="p06-parser"></a>
 ### P06-T01 日志读取与状态
 
 按 P01 索引分组逐个打开仓库 TAR，每次仅读一个 attempt ZIP。Agent 有整 job 日志（如 `3_agent.txt`）时使用该来源，缺整 job 时读 `agent/` 下的步骤日志，`agent/system.txt` 作为系统元数据跳过。避免同时统计 job 与步骤日志，保留同一来源内不同位置的重复行。UTF-8 严格解码，支持起始 BOM；有效行排除空白，原始行号按文件从 1 起算。
 
-`attempt_parse.parquet` 沿用索引键及归档位置，增加 `parse_status`、`source_kind`（`job/step`）、`members`、`eligible_lines`、`error_code`，并在 Parquet 元数据中记录解析器版本和索引 SHA-256。`parsed` 时有效行可为 0，`no_target_member/failed` 时为空。文件损坏、编码错误、缺归档或成员均保留逐 attempt 状态。[复跑](README.md#p06-parse)
+`attempt_parse.parquet` 沿用索引键及归档位置，增加 `parse_status`、`source_kind`（`job/step`）、`members`、`eligible_lines`、`error_code`，并在 Parquet 元数据中记录解析器版本和索引 SHA-256。`parsed` 时有效行可为 0，`no_target_member/failed` 时为空。文件损坏、编码错误、缺归档或成员均保留逐 attempt 状态。默认限单行 4 MiB、单 attempt 解压 256 MiB、所选成员 256 个；课程样本的最大值分别为 49,993 字节、1,355,014 字节和 1 个。超限记 `failed` 和对应限额代码，丢弃该 attempt 的部分指纹及证据，继续处理其他 attempt。[复跑](README.md#p06-parse)
 
 <a id="p06-fingerprint-contract"></a>
 ### P06-T02 信号与脱敏规则
 
-复用 T01 所选 Agent 日志。T02 匹配运行器重试、网关错误响应与重试、明确的工具阻断、未产出 Agent 输出或报告，以及有对应类型或错误码的结构化事件。匹配按原始行计数，同一行同一标签至多一次；重试预告和总结、配置、围栏内引用、普通消息及工具参数不作为事件。不同组件的重试或错误日志分别计其命中行，不能从行数推断唯一故障数。样本的工具阻断仅命中一行，规则可能漏掉其他写法；无命中表示当前规则未触发。
+复用 T01 所选 Agent 日志。T02 匹配运行器重试、网关错误响应与重试、明确的工具阻断、未产出 Agent 输出或报告，以及有对应类型或错误码的结构化事件。匹配按原始行计数，同一行同一标签至多一次；重试预告和总结、配置、围栏内引用、普通消息及工具参数不作为事件。Markdown 围栏由同字符且不短于开启行的围栏关闭，切换 ZIP 成员时重置围栏状态。不同组件的重试或错误日志分别计其命中行，不能从行数推断唯一故障数。样本的工具阻断仅命中一行，规则可能漏掉其他写法；无命中表示当前规则未触发。
 
 每个信号保留 `fp_<signal>_count` 与 `fp_<signal>_per_100_lines`。频率以 T01 的非空行为分母，包括未匹配和引用行。已解析且有行但无命中记 0，零有效行时频率为空；没有目标日志或尝试解析失败时，全部指纹列为空且无证据。证据保留 `repo_id/run_id/attempt/member/line_no` 和标签，摘录只显示固定触发短语及白名单错误类型或 HTTP 状态。[样本入口](README.md#p06-fingerprint)
 
 <a id="p06-full-contract"></a>
 ### P06-T03 全量归并与可见时间
 
-全量按 P01 索引逐仓库 TAR 读取，与 P02-T04 的 P01 摘要、归档数及仓库/唯一 run 数逐 TAR 对账。读取前复核 TAR 的字节数及 SHA-256。`attempt_fingerprint.parquet` 逐 attempt 保留状态、信号与 `latest_log_at_utc`。`run_fingerprint.parquet` 每个有归档 run 一行，所有 attempt 都计入归档分母；只有解析成功的 attempt 参与有效行和命中计数。频率为合计命中数除以合计有效行数，再乘 100；零有效行时，run 的信号计数和频率为空。覆盖率同时以全量 run 和归档 run 为分母报告。
+全量按 P01 索引逐仓库 TAR 读取，与 P02-T04 的 P01 摘要、归档数及仓库/唯一 run 数逐 TAR 对账。以 P01 的有序 `inputs` 和 `parameters` 重算批次身份，拒绝重复输入路径；读取前复核 TAR 的字节数及 SHA-256。复用已有 P06 批次时校验三张表的 SHA-256、行数和字节数。`attempt_fingerprint.parquet` 逐 attempt 保留状态、信号与 `latest_log_at_utc`。`run_fingerprint.parquet` 每个有归档 run 一行，所有 attempt 都计入归档分母；只有解析成功的 attempt 参与有效行和命中计数。频率为合计命中数除以合计有效行数，再乘 100；零有效行时，run 的信号计数和频率为空。覆盖率同时以全量 run 和归档 run 为分母报告。
 
 有有效行时，`available_at_utc` 取 P01 `updated_at` 和所有已采用有效日志行中最晚 UTC 时间的较大值。有可解析时间但缺更新时可使用日志观测时间。这是基于两类记录估计的可用时间，课程数据没有 ZIP 实际上传时点。晚于结构化评分时间的指纹由 P07 排除。归档中没有目标日志和解析失败分别计数。[复跑](README.md#p06-full) · [全量验收](reports/p06/p06_t03_acceptance.json)
 
+<a id="p07-model"></a>
 ### P07 归档候选、指纹输入及模型输出
 
 **样本与时间。** 用 P02-T04 全量覆盖回执复核 P01 输入清单和 SHA-256，用 P03-T02 回执核 `workflow_asof`，用 [P05-T03 回执](reports/p05/p05_t03_acceptance.json) 的 `inputs.run_scores` 核 T01 集群评分的 P02 来源、行数、评分器及 24 个分片的组合摘要。按 `run_id` 拼接并校验仓库、工作流和创建时间，每个 `(repo_id, run_id)` 折叠多个有归档的 attempt。P03 取 `cutoff_utc ≤ created_at_utc` 的最后一个同仓同路径截点。按 P05 `score_at_utc` 划 UTC 三段：2026-08-01 前训练，8 月验证，9 月 1 日起评估。无归档单列全量分母；有归档的逐 run 清单记结构化及 P06 排除原因。[选样代码](ghawtrace/p07/cohort.py) · [真实批次与摘要](reports/p07/p07_structured_acceptance.json)

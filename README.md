@@ -370,7 +370,7 @@ python -m ghawtrace.p06.parse_logs \
 python -m unittest discover -s tests -p test_p06.py -v
 ```
 
-`attempt_parse.parquet` 每个输入 attempt 一行，记录解析状态、采用的成员、有效行数及错误类别。课程样本 294 条中成功解析 115 条，无目标日志 179 条，失败 0 条。解析器在内存中提供原始成员名、行号和文本，状态表只保留定位及计数。[解析口径](technology_stack.md#p06-parser)
+`attempt_parse.parquet` 每个输入 attempt 一行，记录解析状态、采用的成员、有效行数及错误类别。T01–T03 的入口都支持通过 `--max-line-bytes`、`--max-attempt-bytes` 和 `--max-members` 调整解压读取预算。课程样本 294 条中成功解析 115 条，无目标日志 179 条，失败 0 条。解析器在内存中提供原始成员名、行号和文本，状态表只保留定位及计数。[解析口径](technology_stack.md#p06-parser)
 
 <a id="p06-fingerprint"></a>
 ### P06-T02 样本日志指纹与脱敏证据
@@ -495,7 +495,7 @@ python -m ghawtrace.p08.configure --mode sample --p01 "$BATCH" --p03 "$P03_SAMPL
 python -m streamlit run ghawtrace/p08/app.py --server.address 127.0.0.1 -- --config .local/p08/sample.json
 ```
 
-**现场示例。** 全量 `29189310525` 由耗时分项主导，得分 0.99808，有 4 个归档 attempt；`16963156550` 已跳过、无分数及归档，工作流有 1 个区间告警；`17621116514` 的工作流仅运行 1 次，区间历史支持不足。前两例在 747-run 样本均无候选区间。基础配置定位至 TAR 内 ZIP，正式脱敏行和指纹待 P06。全量使用当轮 Spark 2 主跑聚类，样本使用本机 scikit-learn 聚类。[样本查询](reports/p08/p08_t02_sample.json) · [全量查询](reports/p08/p08_t02_full.json)
+**现场示例。** 全量 `29189310525` 由耗时分项主导，得分 0.99808，有 4 个归档 attempt；`16963156550` 已跳过、无分数及归档，工作流有 1 个区间告警；`17621116514` 的工作流仅运行 1 次，区间历史支持不足。前两例在 747-run 样本均无候选区间。这里的基础查询配置尚未加载 P06，当前可定位至 TAR 内 ZIP。全量使用当轮 Spark 2 主跑聚类，样本使用本机 scikit-learn 聚类。[样本查询](reports/p08/p08_t02_sample.json) · [全量查询](reports/p08/p08_t02_full.json)
 
 P08 定向回归运行 `python -m unittest discover -s tests -p 'test_p08*.py' -v`，包括跨仓库同名路径、重复键、错误原型批次和界面导航。
 

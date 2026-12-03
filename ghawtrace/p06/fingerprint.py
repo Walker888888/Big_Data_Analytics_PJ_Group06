@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from dataclasses import asdict
 import json
 from pathlib import Path
 import re
@@ -12,10 +13,12 @@ import pyarrow.parquet as pq
 
 from ..inputs import ATTEMPT_INDEX_SCHEMA
 from ..pipeline import sha256_file, write_json
-from .parse_logs import PARSE_SCHEMA, PARSER_VERSION, parse_index
+from .parse_logs import (
+    DEFAULT_LIMITS, PARSE_SCHEMA, PARSER_VERSION, ParseLimits, add_limit_arguments, parse_index,
+)
 
 
-RULE_VERSION = "1"
+RULE_VERSION = "2"
 GROUPS = ("tool_denial", "provider_error", "internal_retry", "incomplete_report")
 FEATURE_GROUPS = {
     group: [f"fp_{group}_count", f"fp_{group}_per_100_lines"] for group in GROUPS
@@ -39,7 +42,7 @@ EVIDENCE_SCHEMA = pa.schema([
 
 ACTIONS_TIMESTAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)Z\s+")
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
-FENCE = re.compile(r"^(?:\x60{3,}|~{3,})(?:[A-Za-z0-9_+-]+)?\s*$")
+FENCE = re.compile(r"^(\x60{3,}|~{3,})(.*)$")
 ENGINE = r"\[(?:claude|copilot|codex)-[a-z0-9-]+\]\s+(?:\d{4}-\d\d-\d\dT[\d:.]+Z?\s+)?"
 GATEWAY = r"\[[a-z0-9-]*gh-aw-[a-z0-9-]+\]\s+"
 ERROR_STATUS = r"(?:429|5(?:00|02|03|04|29))"
@@ -99,23 +102,26 @@ def collect_fingerprint(lines):
     eligible_lines = 0
     counts = Counter()
     evidence = []
-    fenced = False
+    fence = None
     current_member = None
     latest_stamp = ""
     for line in lines:
         eligible_lines += 1
         if line.member != current_member:
-            current_member, fenced = line.member, False
+            current_member, fence = line.member, None
         text = ANSI.sub("", line.text) if "\x1b[" in line.text else line.text
         stamp = ACTIONS_TIMESTAMP.match(text)
         if stamp:
             latest_stamp = max(latest_stamp, stamp[1])
             text = text[stamp.end():]
         text = text.lstrip()
-        if FENCE.fullmatch(text):
-            fenced = not fenced
+        marker = FENCE.fullmatch(text)
+        if fence is not None:
+            if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not marker[2].strip():
+                fence = None
             continue
-        if fenced:
+        if marker and (marker[1][0] == "~" or "\x60" not in marker[2]):
+            fence = marker[1]
             continue
 
         matches = {}
@@ -144,7 +150,7 @@ def collect_fingerprint(lines):
     return eligible_lines, {**fields, "_evidence": evidence, "_latest_log_utc": latest_stamp + "Z" if latest_stamp else None}
 
 
-def export_sample(index, input_root, output):
+def export_sample(index, input_root, output, *, limits=DEFAULT_LIMITS):
     index, input_root, output = (p.resolve() for p in (index, input_root, output))
     if not input_root.is_dir():
         raise ValueError("Input root must be an existing P01 input directory")
@@ -157,7 +163,7 @@ def export_sample(index, input_root, output):
     fingerprints = []
     evidence = []
     rows = pq.read_table(index, schema=ATTEMPT_INDEX_SCHEMA).to_pylist()
-    for fingerprint in parse_index(rows, input_root, collect=collect_fingerprint):
+    for fingerprint in parse_index(rows, input_root, collect=collect_fingerprint, limits=limits):
         key = {field: fingerprint[field] for field in ("repo_id", "run_id", "attempt")}
         evidence.extend({**key, **line} for line in fingerprint.pop("_evidence", []))
         fingerprint.pop("_latest_log_utc", None)
@@ -180,7 +186,8 @@ def export_sample(index, input_root, output):
         manifest = {
             "status": "success", "stage": "p06-t02",
             "attempt_index_sha256": digest, "parser_version": PARSER_VERSION,
-            "rule_version": RULE_VERSION, "feature_groups": FEATURE_GROUPS, "outputs": outputs,
+            "rule_version": RULE_VERSION, "parse_limits": asdict(limits),
+            "feature_groups": FEATURE_GROUPS, "outputs": outputs,
             "parse_status_counts": dict(Counter(row["parse_status"] for row in fingerprints)),
             "signal_counts": {
                 group: sum(row.get(f"fp_{group}_count", 0) for row in fingerprints) for group in GROUPS
@@ -196,8 +203,10 @@ def main():
     parser.add_argument("--attempt-index", type=Path, required=True)
     parser.add_argument("--input-root", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    add_limit_arguments(parser)
     args = parser.parse_args()
-    manifest = export_sample(args.attempt_index, args.input_root, args.output_dir)
+    limits = ParseLimits(args.max_line_bytes, args.max_attempt_bytes, args.max_members)
+    manifest = export_sample(args.attempt_index, args.input_root, args.output_dir, limits=limits)
     print(json.dumps(manifest, sort_keys=True))
 
 

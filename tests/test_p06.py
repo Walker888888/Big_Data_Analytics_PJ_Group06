@@ -10,7 +10,7 @@ import pyarrow.parquet as pq
 
 from ghawtrace.inputs import ATTEMPT_INDEX_SCHEMA
 from ghawtrace.p06.fingerprint import FEATURE_GROUPS, collect_fingerprint, export_sample
-from ghawtrace.p06.parse_logs import LogLine, iter_agent_lines, parse_index, select_members
+from ghawtrace.p06.parse_logs import LogLine, ParseLimits, iter_agent_lines, parse_index, select_members
 
 
 def make_zip(contents):
@@ -91,7 +91,64 @@ class ParseLogsTests(unittest.TestCase):
 
 
 
+
+class ParseBudgetTests(unittest.TestCase):
+    def test_excess_attempts_do_not_prevent_processing_later_archives(self):
+        payloads = [
+            make_zip({"2_agent.txt": "12345678\n"}),
+            make_zip({"2_agent.txt": "abcdef\nabcdef\n"}),
+            make_zip({"agent/1_Run.txt": "ok\n", "agent/2_Run.txt": "ok\n"}),
+            make_zip({"2_agent.txt": "1234567\nabc\n"}),
+        ]
+        limits = ParseLimits(max_line_bytes=8, max_attempt_bytes=12, max_members=1)
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            rows = []
+            with tarfile.open(root / "repo.tar", "w") as tar:
+                for i, payload in enumerate(payloads, 1):
+                    member = tarfile.TarInfo(f"{i}.zip")
+                    member.size = len(payload)
+                    tar.addfile(member, BytesIO(payload))
+                    rows.append(dict(run_id=i, repo_id=1, attempt=1, tar_path="repo.tar",
+                                     tar_member=member.name, archive_bytes=member.size))
+            results = list(parse_index(rows, root, limits=limits))
+        self.assertEqual([r["error_code"] for r in results], [
+            "line_bytes_limit", "attempt_bytes_limit", "member_count_limit", None,
+        ])
+        self.assertEqual([r["parse_status"] for r in results], ["failed", "failed", "failed", "parsed"])
+        self.assertEqual([r["eligible_lines"] for r in results], [None, None, None, 2])
+
+    def test_limits_must_be_positive(self):
+        with self.assertRaisesRegex(ValueError, "positive"):
+            ParseLimits(max_members=0)
+
+
 class FingerprintTests(unittest.TestCase):
+    def test_mixed_fence_uses_closing_character_and_original_line(self):
+        records = ["~~~", "\x60\x60\x60", "[info] Retry attempt 1/3", "~~~",
+                   "[info] Retry attempt 2/3"]
+        _, result = collect_fingerprint(LogLine("agent.txt", i, text)
+                                        for i, text in enumerate(records, 1))
+        self.assertEqual(result["fp_internal_retry_count"], 1)
+        self.assertEqual([row["line_no"] for row in result["_evidence"]], [5])
+
+    def test_short_fence_and_closers_with_info_are_ignored_and_member_state_resets(self):
+        records = [
+            LogLine("agent/1_Run.txt", 1, "~~~~"),
+            LogLine("agent/1_Run.txt", 2, "~~~"),
+            LogLine("agent/1_Run.txt", 3, "[info] Retry attempt 1/3"),
+            LogLine("agent/1_Run.txt", 4, "~~~~text"),
+            LogLine("agent/1_Run.txt", 5, "[info] Retry attempt 2/3"),
+            LogLine("agent/1_Run.txt", 6, "~~~~~  "),
+            LogLine("agent/1_Run.txt", 7, "[info] Retry attempt 3/3"),
+            LogLine("agent/1_Run.txt", 8, "\x60\x60\x60text"),
+            LogLine("agent/2_Run.txt", 1, "[info] Retry attempt 1/3"),
+        ]
+        _, result = collect_fingerprint(records)
+        self.assertEqual(result["fp_internal_retry_count"], 2)
+        self.assertEqual([(row["member"], row["line_no"]) for row in result["_evidence"]],
+                         [("agent/1_Run.txt", 7), ("agent/2_Run.txt", 1)])
+
     def test_counts_typed_events_and_preserves_only_safe_evidence(self):
         records = [
             "[info] Retry attempt 2/3 for gateway https://private.invalid/token",

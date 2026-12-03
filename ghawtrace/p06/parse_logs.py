@@ -2,7 +2,7 @@
 
 import argparse
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
 import re
@@ -18,7 +18,7 @@ import pyarrow.parquet as pq
 from ..inputs import ATTEMPT_INDEX_SCHEMA
 from ..pipeline import sha256_file
 
-PARSER_VERSION = "1"
+PARSER_VERSION = "2"
 JOB_LOG = re.compile(r"(?:[0-9]+_)?agent\.txt")
 PARSE_SCHEMA = pa.schema([
     *ATTEMPT_INDEX_SCHEMA,
@@ -28,6 +28,30 @@ PARSE_SCHEMA = pa.schema([
     pa.field("eligible_lines", pa.int64()),
     pa.field("error_code", pa.string()),
 ])
+
+
+@dataclass(frozen=True)
+class ParseLimits:
+    max_line_bytes: int = 4 * 1024 * 1024
+    max_attempt_bytes: int = 256 * 1024 * 1024
+    max_members: int = 256
+
+    def __post_init__(self):
+        if any(value < 1 for value in asdict(self).values()):
+            raise ValueError("Log parsing limits must be positive")
+
+
+DEFAULT_LIMITS = ParseLimits()
+
+
+class ParseLimitExceeded(Exception):
+    """A decoded log exceeded a configured resource budget."""
+
+
+def add_limit_arguments(parser):
+    parser.add_argument("--max-line-bytes", type=int, default=DEFAULT_LIMITS.max_line_bytes)
+    parser.add_argument("--max-attempt-bytes", type=int, default=DEFAULT_LIMITS.max_attempt_bytes)
+    parser.add_argument("--max-members", type=int, default=DEFAULT_LIMITS.max_members)
 
 
 @dataclass(frozen=True)
@@ -57,11 +81,25 @@ def select_members(archive):
     return None, []
 
 
-def iter_agent_lines(archive, members):
-    """Yield nonblank lines with original ZIP member names and 1-based positions."""
+def iter_agent_lines(archive, members, limits=DEFAULT_LIMITS):
+    """Yield bounded nonblank lines with original member names and positions."""
+    if len(members) > limits.max_members:
+        raise ParseLimitExceeded("member_count_limit")
+    total_bytes = 0
     for member in members:
         with archive.open(member) as stream:
-            for line_no, raw in enumerate(stream, 1):
+            line_no = 0
+            while True:
+                remaining = limits.max_attempt_bytes - total_bytes
+                raw = stream.readline(min(limits.max_line_bytes, remaining) + 1)
+                if not raw:
+                    break
+                if len(raw) > remaining:
+                    raise ParseLimitExceeded("attempt_bytes_limit")
+                if len(raw) > limits.max_line_bytes:
+                    raise ParseLimitExceeded("line_bytes_limit")
+                total_bytes += len(raw)
+                line_no += 1
                 encoding = "utf-8-sig" if line_no == 1 else "utf-8"
                 text = raw.decode(encoding).rstrip("\r\n")
                 if text.strip():
@@ -76,7 +114,7 @@ def attempt_result(row, status, source=None, members=(), eligible_lines=None, er
     }
 
 
-def parse_attempt(tar, tar_member, row, collect):
+def parse_attempt(tar, tar_member, row, collect, limits):
     if tar_member is None:
         return attempt_result(row, "failed", error="missing_tar_member")
     if not tar_member.isfile():
@@ -97,11 +135,13 @@ def parse_attempt(tar, tar_member, row, collect):
                     return attempt_result(row, "no_target_member")
                 if len({member.filename for member in members}) != len(members):
                     return attempt_result(row, "failed", source, members, error="duplicate_zip_name")
-                lines = iter_agent_lines(archive, members)
+                lines = iter_agent_lines(archive, members, limits)
                 if collect is None:
                     line_count = sum(1 for _ in lines)
                 else:
                     line_count, extra = collect(lines)
+    except ParseLimitExceeded as error:
+        return attempt_result(row, "failed", source, members, error=str(error))
     except UnicodeDecodeError:
         return attempt_result(row, "failed", source, members, error="invalid_utf8")
     except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, EOFError, zlib.error):
@@ -111,7 +151,7 @@ def parse_attempt(tar, tar_member, row, collect):
     return {**attempt_result(row, "parsed", source, members, line_count), **extra}
 
 
-def parse_index(rows, input_root, collect=None):
+def parse_index(rows, input_root, collect=None, *, limits=DEFAULT_LIMITS):
     """Scan one TAR at a time, keeping one nested ZIP and one log line open."""
     groups = defaultdict(list)
     keys = set()
@@ -141,7 +181,7 @@ def parse_index(rows, input_root, collect=None):
                     if name in duplicates:
                         yield attempt_result(row, "failed", error="duplicate_tar_name")
                     else:
-                        yield parse_attempt(tar, by_name.get(name), row, collect)
+                        yield parse_attempt(tar, by_name.get(name), row, collect, limits)
         except FileNotFoundError:
             for row in attempts:
                 yield attempt_result(row, "failed", error="missing_tar")
@@ -155,7 +195,9 @@ def main():
     parser.add_argument("--attempt-index", type=Path, required=True)
     parser.add_argument("--input-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    add_limit_arguments(parser)
     args = parser.parse_args()
+    limits = ParseLimits(args.max_line_bytes, args.max_attempt_bytes, args.max_members)
     index, root, output = (p.resolve() for p in (args.attempt_index, args.input_root, args.output))
     if not root.is_dir():
         parser.error("--input-root must be an existing P01 input directory")
@@ -163,10 +205,11 @@ def main():
         parser.error("--output must be outside the P01 input and batch directories")
     index_digest = sha256_file(index)
     rows = pq.read_table(index, schema=ATTEMPT_INDEX_SCHEMA).to_pylist()
-    results = list(parse_index(rows, root))
+    results = list(parse_index(rows, root, limits=limits))
     results.sort(key=lambda row: (row["run_id"], row["attempt"]))
 
-    metadata = {"p06_t01_parser_version": PARSER_VERSION, "attempt_index_sha256": index_digest}
+    metadata = {"p06_t01_parser_version": PARSER_VERSION, "attempt_index_sha256": index_digest,
+                "parse_limits": json.dumps(asdict(limits), sort_keys=True)}
     schema = PARSE_SCHEMA.with_metadata(metadata)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".p06-t01-", dir=output.parent) as staging:

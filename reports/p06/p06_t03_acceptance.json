@@ -1,10 +1,10 @@
 {
   "attempt_index_sha256": "6aa3818e854828d19f013e86be9e01216849ba53e12bd23246395ed0e1035c4e",
-  "batch_id": "p06-4beb7c7360253071fccfff524abfdf987e151347d3156b13748f492b5ccb4260",
+  "batch_id": "p06-dfb17204399ba90d4b2064ea0c0a3bb78cd75792f37d057b5217985ef044cb97",
   "code_sha256": {
-    "fingerprint.py": "0cb975fae29ceb3ae1ca2689ad50ca1f3a7d1e8cc9a81d48e6b4b010782d1650",
-    "full_pipeline.py": "db090aeaa4a37ba812093d479a294b97478cfaab2261400b667c4e7395932837",
-    "parse_logs.py": "6ab77caa3d9a5fe4b26e62ce449397c38967fee3d12ecd6fda863eb7cf3581b3"
+    "fingerprint.py": "79347cde1d67b5af96c293a5f2c5731d54b91e53a144583a4bae8d3e22d5c01b",
+    "full_pipeline.py": "daae7772bca1fa961903527ef8980fd7f15da56585c58b5c6787edb41eb9d620",
+    "parse_logs.py": "1b875b83b891f2f6260aeb80f4e40f23fca05a95642639a03ef7935df5feaded"
   },
   "coverage": {
     "archive_attempts": 30427,
@@ -60,5 +60,69 @@
     "provider_error": 506,
     "tool_denial": 20
   },
-  "status": "success"
+  "status": "success",
+  "review_revision": {
+    "reviewed_head": "7a67934e7c19ce20a798e95ca196418ccce2d35f",
+    "mixed_fence_counterexample": {
+      "old_evidence_lines": [
+        3
+      ],
+      "revised_evidence_lines": [
+        5
+      ]
+    },
+    "sample_maxima": {
+      "selected_members": 1,
+      "uncompressed_attempt_bytes": 1355014,
+      "line_bytes": 49993
+    },
+    "configured_limits": {
+      "max_members": 256,
+      "max_attempt_bytes": 268435456,
+      "max_line_bytes": 4194304
+    },
+    "sample_delta": {
+      "previous_batch": "t02-sample-verified",
+      "revised_batch": "t02-sample-review",
+      "before_evidence_rows": 694,
+      "after_evidence_rows": 694,
+      "added_locations": 0,
+      "removed_locations": 0,
+      "changed_existing_locations": 0,
+      "attempt_fingerprints_changed": 0,
+      "signal_count_delta": {
+        "incomplete_report": 0,
+        "internal_retry": 0,
+        "provider_error": 0,
+        "tool_denial": 0
+      },
+      "parse_status_transitions": {},
+      "new_error_counts": {}
+    },
+    "full_delta": {
+      "previous_batch": "p06-4beb7c7360253071fccfff524abfdf987e151347d3156b13748f492b5ccb4260",
+      "revised_batch": "p06-dfb17204399ba90d4b2064ea0c0a3bb78cd75792f37d057b5217985ef044cb97",
+      "before_evidence_rows": 49476,
+      "after_evidence_rows": 49476,
+      "added_locations": 0,
+      "removed_locations": 0,
+      "changed_existing_locations": 0,
+      "attempt_fingerprints_changed": 0,
+      "run_fingerprints_changed": 0,
+      "signal_count_delta": {
+        "incomplete_report": 0,
+        "internal_retry": 0,
+        "provider_error": 0,
+        "tool_denial": 0
+      },
+      "parse_status_transitions": {},
+      "new_error_counts": {}
+    },
+    "full_parquet_sha256_unchanged": true,
+    "reuse_verified": true,
+    "tests": {
+      "passed": 238,
+      "skipped_pyspark": 4
+    }
+  }
 }

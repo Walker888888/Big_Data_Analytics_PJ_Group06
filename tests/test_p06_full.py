@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from io import BytesIO
+import json
 from pathlib import Path
 import tarfile
 from tempfile import TemporaryDirectory
@@ -10,10 +11,10 @@ import pyarrow.parquet as pq
 
 from ghawtrace.inputs import ATTEMPT_INDEX_SCHEMA
 from ghawtrace.p06.fingerprint import FEATURE_GROUPS
-from ghawtrace.p06.full_pipeline import prepare
+from ghawtrace.p06.full_pipeline import OUTPUTS, prepare
 from ghawtrace.p07.model import attach_fingerprints
 from ghawtrace.p07.pipeline import fingerprint_input
-from ghawtrace.pipeline import sha256_file, write_json
+from ghawtrace.pipeline import p01_batch_id, sha256_file, write_json
 from test_p06 import make_zip
 
 
@@ -56,13 +57,16 @@ class FullFingerprintTests(unittest.TestCase):
             hashes = {name: sha256_file(batch / name) for name in outputs}
             coverage, baseline = root / "coverage.json", root / "baseline.json"
             totals = dict(total_runs=4, archived_run_ids=3, covered_repos=1, tar_files=1, zip_members=5)
-            write_json(batch / "manifest.json", {"status": "success", "batch_id": "full-fixture",
-                       "parameters": {"mode": "full"}, "outputs": outputs,
-                       "inputs": [{"path": "logs/7.tar", "bytes": tar.stat().st_size, "sha256": sha256_file(tar)}]})
-            write_json(coverage, {"status": "success", "mode": "full", "p01_batch": "full-fixture",
+            params = {"interface_version": 1, "mode": "full"}
+            inventory = [{"path": "logs/7.tar", "bytes": tar.stat().st_size, "sha256": sha256_file(tar)}]
+            batch_id = p01_batch_id(inventory, params)
+            p01_manifest = {"status": "success", "batch_id": batch_id, "parameters": params,
+                            "outputs": outputs, "inputs": inventory}
+            write_json(batch / "manifest.json", p01_manifest)
+            write_json(coverage, {"status": "success", "mode": "full", "p01_batch": batch_id,
                        "input_sha256": hashes, "totals": totals, "issues": {},
                        "tar_inventory": [{"tar": "7.tar", "repo_id": 7, "zip_members": 5, "distinct_run_ids": 3}]})
-            provenance = {"p01_batch": "full-fixture", "p01_inputs": hashes,
+            provenance = {"p01_batch": batch_id, "p01_inputs": hashes,
                           "coverage_totals": totals, "p02_batch": "p02-fixture"}
             write_json(baseline, {"status": "success", "inputs": provenance})
             target, reused = prepare(batch, inputs, output, coverage, baseline, 1)
@@ -83,6 +87,32 @@ class FullFingerprintTests(unittest.TestCase):
             attach_fingerprints(scoring, fingerprints, FEATURE_GROUPS, {11: (7, 3), 12: (7, 1), 13: (7, 1)})
             self.assertEqual([row["p06_exclusion"] for row in scoring],
                              ["p06_not_yet_visible", "p06_unparsed", "p06_no_eligible_lines"])
+            for name in OUTPUTS:
+                original = (target / name).read_bytes()
+                altered = bytearray(original)
+                altered[len(altered) // 2] ^= 1
+                (target / name).write_bytes(altered)
+                with self.assertRaisesRegex(ValueError, f"P06 reuse verification failed for {name}"):
+                    prepare(batch, inputs, output, coverage, baseline, 1)
+                (target / name).write_bytes(original)
+            result_manifest = target / "manifest.json"
+            original = result_manifest.read_bytes()
+            wrong_rows = json.loads(original)
+            wrong_rows["outputs"]["run_fingerprint.parquet"]["rows"] += 1
+            write_json(result_manifest, wrong_rows)
+            with self.assertRaisesRegex(ValueError, "row count mismatch"):
+                prepare(batch, inputs, output, coverage, baseline, 1)
+            result_manifest.write_bytes(original)
+
+            p01_file = batch / "manifest.json"
+            altered_input = [{**inventory[0], "bytes": inventory[0]["bytes"] + 1}]
+            write_json(p01_file, {**p01_manifest, "inputs": altered_input})
+            with self.assertRaisesRegex(ValueError, "P01 batch identity"):
+                prepare(batch, inputs, output, coverage, baseline, 1)
+            write_json(p01_file, {**p01_manifest, "inputs": inventory * 2})
+            with self.assertRaisesRegex(ValueError, "Duplicate input paths"):
+                prepare(batch, inputs, output, coverage, baseline, 1)
+            write_json(p01_file, p01_manifest)
             with tar.open("ab") as stream:
                 stream.write(b"changed after P01")
             with self.assertRaisesRegex(ValueError, "Raw TAR disagrees"):
