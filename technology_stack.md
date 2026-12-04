@@ -107,7 +107,7 @@ T03 另核同批 `workflow_asof`、T01 同源 P02 的 `run_scores` 和 64 个十
 <a id="p06-full-contract"></a>
 ### P06-T03 全量归并与可见时间
 
-全量按 P01 索引逐仓库 TAR 读取，与 P02-T04 的 P01 摘要、归档数及仓库/唯一 run 数逐 TAR 对账。以 P01 的有序 `inputs` 和 `parameters` 重算批次身份，拒绝重复输入路径；读取前复核 TAR 的字节数及 SHA-256。复用已有 P06 批次时校验三张表的 SHA-256、行数和字节数。`attempt_fingerprint.parquet` 逐 attempt 保留状态、信号与 `latest_log_at_utc`。`run_fingerprint.parquet` 每个有归档 run 一行，所有 attempt 都计入归档分母；只有解析成功的 attempt 参与有效行和命中计数。频率为合计命中数除以合计有效行数，再乘 100；零有效行时，run 的信号计数和频率为空。覆盖率同时以全量 run 和归档 run 为分母报告。
+全量按 P01 索引逐仓库 TAR 读取，与 P02-T04 的 P01 摘要、归档数及仓库/唯一 run 数逐 TAR 对账。以 P01 的有序 `inputs` 和 `parameters` 重算批次身份，拒绝重复输入路径；读取前复核 TAR 的字节数及 SHA-256。复用已有 P06 批次时校验三张表的 SHA-256、行数和字节数。`attempt_fingerprint.parquet` 逐 attempt 保留状态、信号与 `latest_log_at_utc`。`run_fingerprint.parquet` 每个有归档 run 一行，所有 attempt 都计入归档分母；只有解析成功的 attempt 参与有效行和命中计数。频率为合计命中数除以合计有效行数，再乘 100；零有效行时，run 的信号计数和频率为空。覆盖率同时以全量 run 和归档 run 为分母报告。若全部归档都没有有效 Agent 日志，仍发布完整 attempt 与 run 状态、空证据表，两个可用覆盖率均记 0；以解析成功数区分未解析和已解析零有效行。
 
 有有效行时，`available_at_utc` 取 P01 `updated_at` 和所有已采用有效日志行中最晚 UTC 时间的较大值。有可解析时间但缺更新时可使用日志观测时间。这是基于两类记录估计的可用时间，课程数据没有 ZIP 实际上传时点。晚于结构化评分时间的指纹由 P07 排除。归档中没有目标日志和解析失败分别计数。[复跑](README.md#p06-full) · [全量验收](reports/p06/p06_t03_acceptance.json)
 

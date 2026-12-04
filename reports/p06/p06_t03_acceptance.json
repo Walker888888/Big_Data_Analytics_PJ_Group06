@@ -1,9 +1,9 @@
 {
   "attempt_index_sha256": "6aa3818e854828d19f013e86be9e01216849ba53e12bd23246395ed0e1035c4e",
-  "batch_id": "p06-dfb17204399ba90d4b2064ea0c0a3bb78cd75792f37d057b5217985ef044cb97",
+  "batch_id": "p06-53580c30f981fc0b9af18c9d04cf02a7bd223bae5ce3d2c18699df31a9d3e72e",
   "code_sha256": {
     "fingerprint.py": "79347cde1d67b5af96c293a5f2c5731d54b91e53a144583a4bae8d3e22d5c01b",
-    "full_pipeline.py": "daae7772bca1fa961903527ef8980fd7f15da56585c58b5c6787edb41eb9d620",
+    "full_pipeline.py": "33f0ed1b629964e084606fa504b0fad79a57cc2c427f164a55319f839537f6b6",
     "parse_logs.py": "1b875b83b891f2f6260aeb80f4e40f23fca05a95642639a03ef7935df5feaded"
   },
   "coverage": {
@@ -61,6 +61,37 @@
     "tool_denial": 20
   },
   "status": "success",
+  "zero_usable_revision": {
+    "reviewed_head": "6721c4d2ca1419ebd5b6e3153edc1b2efe24e041",
+    "previous_batch": "p06-dfb17204399ba90d4b2064ea0c0a3bb78cd75792f37d057b5217985ef044cb97",
+    "fixture_artifacts": {
+      "attempts": 5,
+      "runs": 3,
+      "evidence_rows": 0,
+      "usable_runs": 0,
+      "usable_rate_of_all_runs": 0,
+      "usable_rate_of_archived_runs": 0,
+      "unparsed_runs": 2,
+      "parsed_zero_line_runs": 1
+    },
+    "fixture_status_counts": {
+      "default": {
+        "no_target_member": 4,
+        "parsed": 1
+      },
+      "one_byte": {
+        "no_target_member": 1,
+        "parsed": 1,
+        "failed": 3
+      }
+    },
+    "full_parquet_sha256_unchanged": true,
+    "reuse_verified": true,
+    "tests": {
+      "passed": 239,
+      "skipped_pyspark": 4
+    }
+  },
   "review_revision": {
     "reviewed_head": "7a67934e7c19ce20a798e95ca196418ccce2d35f",
     "mixed_fence_counterexample": {

@@ -120,7 +120,11 @@ def summarize_runs(attempts, source_runs):
     groups = defaultdict(list)
     for row in attempts:
         groups[row["run_id"]].append(row)
-    result, states = [], Counter()
+    result = []
+    states = dict.fromkeys((
+        "usable_runs", "available_after_run_update", "available_without_run_update",
+        "parsed_runs", "parsed_zero_line_runs", "unparsed_runs", "partial_parse_runs", "hit_runs",
+    ), 0)
     for run_id, rows in sorted(groups.items()):
         source = source_runs[run_id]
         repo_id = source["repo_id"]
@@ -156,7 +160,7 @@ def summarize_runs(attempts, source_runs):
             any_hit |= hits > 0
         states["hit_runs"] += int(any_hit)
         result.append(record)
-    return result, dict(states)
+    return result, states
 
 
 def verify_outcomes(attempts, evidence, index_rows, run_rows, totals):
